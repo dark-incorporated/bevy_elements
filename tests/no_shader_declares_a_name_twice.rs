@@ -20,7 +20,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 fn wesl_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
@@ -69,8 +71,12 @@ fn declared_functions(text: &str) -> Vec<(String, usize)> {
             }
             continue;
         }
-        let Some(rest) = trimmed.strip_prefix("fn ") else { continue };
-        let Some((name, _)) = rest.split_once('(') else { continue };
+        let Some(rest) = trimmed.strip_prefix("fn ") else {
+            continue;
+        };
+        let Some((name, _)) = rest.split_once('(') else {
+            continue;
+        };
         let name = name.trim();
         if !name.is_empty() {
             found.push((name.to_owned(), ix + 1));
@@ -88,18 +94,28 @@ fn no_file_declares_the_same_function_twice() {
     let mut files = Vec::new();
     wesl_files(&root, &mut files);
     files.sort();
-    assert!(!files.is_empty(), "no shader files found under {} — the scan is broken", root.display());
+    assert!(
+        !files.is_empty(),
+        "no shader files found under {} — the scan is broken",
+        root.display()
+    );
 
     let mut problems: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for path in &files {
-        let Ok(text) = std::fs::read_to_string(path) else { continue };
+        let Ok(text) = std::fs::read_to_string(path) else {
+            continue;
+        };
         let mut seen: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         for (name, line) in declared_functions(&text) {
             seen.entry(name).or_default().push(line);
         }
         for (name, lines) in seen {
             if lines.len() > 1 {
-                let relative = path.strip_prefix(&root).unwrap_or(path).display().to_string();
+                let relative = path
+                    .strip_prefix(&root)
+                    .unwrap_or(path)
+                    .display()
+                    .to_string();
                 problems.insert(format!("{relative}: fn {name}"), lines);
             }
         }

@@ -312,7 +312,10 @@ fn removing_the_camera_undoes_the_dressing() {
 
     let world = app.world();
     for (name, present) in [
-        ("AtmosphereSettings", world.get::<AtmosphereSettings>(e).is_some()),
+        (
+            "AtmosphereSettings",
+            world.get::<AtmosphereSettings>(e).is_some(),
+        ),
         (
             "AtmosphereEnvironmentMapLight",
             world.get::<AtmosphereEnvironmentMapLight>(e).is_some(),

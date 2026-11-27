@@ -13,8 +13,8 @@ use bevy::light::light_consts::lux;
 use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, SunDisk, VolumetricLight};
 use bevy::prelude::*;
 
-pub(crate) use clock::{ClockJump, plugin as clock_plugin};
 pub use clock::{CivilDate, GeoLocation, WorldClock};
+pub(crate) use clock::{ClockJump, plugin as clock_plugin};
 
 use crate::climate::Weather;
 use crate::clouds::{CloudShadows, SkyProbe};

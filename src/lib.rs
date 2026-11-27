@@ -93,10 +93,9 @@ pub use lightning::{
 pub use terrain::{
     DEFAULT_SCULPT_HARDNESS, GroundExtension, GroundLayerTextures, GroundMaterial, GroundParams,
     ProceduralTerrain, RestoreTerrain, SculptKind, SculptTerrain, Terrain, TerrainEdit,
-    TerrainExtension,
-    TerrainExtensionKey, TerrainGrid, TerrainLook, TerrainMaterial, TerrainMaterialParams,
-    TerrainPlugin, TerrainRender, TerrainSnapshot, TerrainSource, TerrainState, TerrainTextures,
-    sculpt_weight,
+    TerrainExtension, TerrainExtensionKey, TerrainGrid, TerrainLook, TerrainMaterial,
+    TerrainMaterialParams, TerrainPlugin, TerrainRender, TerrainSnapshot, TerrainSource,
+    TerrainState, TerrainTextures, sculpt_weight,
 };
 
 // Aeolian transport.

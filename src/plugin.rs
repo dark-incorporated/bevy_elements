@@ -694,7 +694,11 @@ fn dress_camera(add: On<Add<ElementsCamera>>, mut dresser: Dresser) {
 /// `remove::<(AtmosphereSettings, AtmosphereEnvironmentMapLight)>: Entity despawned`, on
 /// bevy_grimoire 2026-11-03. `get_entity` is the check: if the entity is not alive there is nothing
 /// to undress, and the components went with it.
-fn undress_camera(remove: On<Remove<ElementsCamera>>, mut commands: Commands, dressed: Query<&ElementsDressing>) {
+fn undress_camera(
+    remove: On<Remove<ElementsCamera>>,
+    mut commands: Commands,
+    dressed: Query<&ElementsDressing>,
+) {
     let entity = remove.entity;
     let Ok(ours) = dressed.get(entity) else {
         return;
@@ -710,7 +714,10 @@ fn undress_camera(remove: On<Remove<ElementsCamera>>, mut commands: Commands, dr
     let mut e = commands.entity(entity);
     let silence = |e: &mut EntityCommands, ours: ElementsDressing| {
         if ours.atmosphere {
-            e.queue_silenced(bevy::ecs::system::entity_command::remove::<(AtmosphereSettings, AtmosphereEnvironmentMapLight)>());
+            e.queue_silenced(bevy::ecs::system::entity_command::remove::<(
+                AtmosphereSettings,
+                AtmosphereEnvironmentMapLight,
+            )>());
         }
         if ours.depth_prepass {
             e.queue_silenced(bevy::ecs::system::entity_command::remove::<DepthPrepass>());
