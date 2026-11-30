@@ -1194,9 +1194,9 @@ dependencies = [
 
 [[package]]
 name = "bevy_isomesh"
-version = "0.0.11"
+version = "0.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "021426302a141e4870cd876ae8a2f1286c9661b21fa8c7e8781ccaef3ef351f5"
+checksum = "6faa39997af4a04fe2aaa30a3f5cc0e91b859ce16e91450267eec1dc41776a17"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -3306,9 +3306,9 @@ checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 
 [[package]]
 name = "isomesh"
-version = "0.0.11"
+version = "0.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9755f7cce0db794ddb2782f134c9a4638e63145f5a1ca9d197a8001bfd15b300"
+checksum = "527ebcb3a2b25fc7acb92a8e00c0c69950e6953b89fb63e5bcd3714f9248da02"
 dependencies = [
  "libm",
 ]
