@@ -51,11 +51,14 @@ bytemuck = { version = "1", features = ["derive"] }
 # Optional sibling: trees and their wind, season and wetness belong to `bevy_flora`; this crate
 # only writes its public resources (feature `flora`). Same Bevy minor (0.20).
 bevy_flora = { version = "0.46", optional = true, default-features = false }
-# bevy_isomesh 0.0.10 is built on Bevy 0.19 and lacks `replace_field` and `IsomeshSystems`, and
-# bevy_isomesh 0.0.11 needs isomesh 0.0.11 exactly, so both stay at 0.0.11
-# (`docs/research/voxel-volumes.md`, Deviation 1).
-bevy_isomesh = { version = "0.0.11", optional = true }
-isomesh = { version = "0.0.11", optional = true }
+# **0.0.15, together.** `bevy_isomesh` 0.0.11 pins `isomesh = "=0.0.11"` exactly, so anything holding this crate
+# at 0.0.11 also forces every consumer of isomesh onto 0.0.11; a second copy in one build would make a host's
+# `Sdf` impls a different trait from the one `SnowyField` wants (#101). 0.0.15 keeps every API used here
+# (`IsomeshSystems`, `VolumeField`, `VoxelChunk`, `VoxelVolume::replace_field`, `Sdf`, `MeshBuffer`,
+# `brush::smooth_min`, `chunk::*`, `fields::Sphere`, `marching_cubes::MarchingCubes`) — checked by building.
+# (`docs/research/voxel-volumes.md`, Deviation 1, is the history of the 0.0.11 hold.)
+bevy_isomesh = { version = "0.0.15", optional = true }
+isomesh = { version = "0.0.15", optional = true }
 
 # **Tests and examples only.** The examples need a window and the full 3D pipeline, so they take the
 # full umbrella here, where it cannot reach a consumer's dependency graph. `tests/leaf.rs` reads
