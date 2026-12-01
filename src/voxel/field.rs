@@ -32,8 +32,12 @@ use crate::terrain::TerrainGrid;
 /// down the face (`docs/research/voxel-volumes.md`, Deviation 3).
 ///
 /// The value is a signed distance only inside the slab's own faces; like the reference fields of
-/// `isomesh` it is a valid solid but not an exact distance, and `gradient` is the default central
-/// difference.
+/// `isomesh` it is a valid solid but not an exact distance. Its `gradient` is not a difference of
+/// this field: it is the wrapped field's where the wrapped field wins the union and the slab's
+/// own (which knows the column top's and the snow depth's slopes) where the slab does. A
+/// central difference would be exactly zero at a flush seam — a box standing on the ground, the
+/// wrapped field's surface on a sample plane with the field solid on both sides — and marching
+/// cubes refuses that.
 ///
 /// [`VoxelGround`](crate::VoxelGround) builds and swaps these for a volume; the type is public so
 /// a game or a test can build one by hand.
@@ -109,15 +113,18 @@ impl SnowyField {
         &self.top_grid
     }
 
+    /// Whether the four column tops around `xz` stand across a cliff: a merlon's foot, a wall's
+    /// side over air. The one definition of the rule, for the value and the slope both.
+    fn is_cliff(&self, taps: [f32; 4]) -> bool {
+        let lo = taps.iter().copied().fold(f32::MAX, f32::min);
+        let hi = taps.iter().copied().fold(f32::MIN, f32::max);
+        hi - lo > self.cell_size
+    }
+
     /// The column top and snow depth at `xz`: bilinear, or the nearest column's across a cliff.
     fn top_and_snow(&self, xz: Vec2) -> (f32, f32) {
         let g = &self.top_grid;
-        let base = ((xz - g.origin) / g.cell_m - 0.5).floor().as_ivec2();
-        let at = |dx: i32, dz: i32| self.top[g.index(base + IVec2::new(dx, dz))];
-        let taps = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
-        let lo = taps.iter().copied().fold(f32::MAX, f32::min);
-        let hi = taps.iter().copied().fold(f32::MIN, f32::max);
-        if hi - lo <= self.cell_size {
+        if !self.is_cliff(cell_taps(g, &self.top, xz)) {
             return (
                 g.sample(&self.top, xz),
                 self.snow_grid.sample(&self.snow, xz),
@@ -127,6 +134,52 @@ impl SnowyField {
             |grid: &TerrainGrid| grid.index(((xz - grid.origin) / grid.cell_m).floor().as_ivec2());
         (self.top[nearest(g)], self.snow[nearest(&self.snow_grid)])
     }
+
+    /// The XZ gradients (m/m) of the column top and the snow depth at `xz`.
+    ///
+    /// Each is the bilinear patch's own slope, which is exact where the top is smooth and is
+    /// the **step's** slope across a cliff: the value takes the nearest column's constant there
+    /// (so the slab does not float off the lower columns), and the slope keeps the break, so a
+    /// snow wall's normal is the wall's (all but horizontal) rather than the flat top's.
+    fn slopes_at(&self, xz: Vec2) -> (Vec2, Vec2) {
+        (
+            slope_of(&self.top_grid, xz, cell_taps(&self.top_grid, &self.top, xz)),
+            slope_of(
+                &self.snow_grid,
+                xz,
+                cell_taps(&self.snow_grid, &self.snow, xz),
+            ),
+        )
+    }
+
+    /// The slab's two `max` terms at `p`: `(above, below)`, the distance above the snow's
+    /// surface `t + s` and below the slab's underside `t − c`. The slab is their `max`, both
+    /// negative inside it; the definition is written here once, for the value and the gradient.
+    #[inline]
+    fn slab_terms(&self, p: [f32; 3]) -> (f32, f32) {
+        let (top, snow) = self.top_and_snow(Vec2::new(p[0], p[2]));
+        (p[1] - (top + snow), (top - self.cell_size) - p[1])
+    }
+}
+
+/// The four taps [`TerrainGrid::sample`] reads at `xz`: `[(0, 0), (1, 0), (0, 1), (1, 1)]` of the
+/// cell under it, edge clamped.
+fn cell_taps(grid: &TerrainGrid, layer: &[f32], xz: Vec2) -> [f32; 4] {
+    let base = ((xz - grid.origin) / grid.cell_m - 0.5).floor().as_ivec2();
+    let at = |dx: i32, dz: i32| layer[grid.index(base + IVec2::new(dx, dz))];
+    [at(0, 0), at(1, 0), at(0, 1), at(1, 1)]
+}
+
+/// The XZ gradient (m/m) of [`TerrainGrid::sample`]'s bilinear patch at `xz`, from that call's
+/// own four taps.
+fn slope_of(grid: &TerrainGrid, xz: Vec2, taps: [f32; 4]) -> Vec2 {
+    let w = (xz - grid.origin) / grid.cell_m - 0.5;
+    let w = w - w.floor();
+    let [h00, h10, h01, h11] = taps;
+    Vec2::new(
+        ((h10 - h00) * (1.0 - w.y) + (h11 - h01) * w.y) / grid.cell_m,
+        ((h01 - h00) * (1.0 - w.x) + (h11 - h10) * w.x) / grid.cell_m,
+    )
 }
 
 impl fmt::Debug for SnowyField {
@@ -139,15 +192,53 @@ impl fmt::Debug for SnowyField {
     }
 }
 
+impl SnowyField {
+    /// The snow slab's value at `p` — the `max` term of [`sample`](Sdf::sample)'s union — and
+    /// its gradient: `y − (t + s)`'s own on the snow's top, `(t − c) − y`'s on the underside.
+    #[inline]
+    fn slab(&self, p: [f32; 3]) -> (f32, [f32; 3]) {
+        let (above, below) = self.slab_terms(p);
+        let (top_slope, snow_slope) = self.slopes_at(Vec2::new(p[0], p[2]));
+        if above >= below {
+            // Rising by `1` with `y`, falling with the surface's slope.
+            let surface = top_slope + snow_slope;
+            (above, [-surface.x, 1.0, -surface.y])
+        } else {
+            // Falling by `1` with `y`, rising with the column top's slope.
+            (below, [top_slope.x, -1.0, top_slope.y])
+        }
+    }
+}
+
 impl Sdf for SnowyField {
     type Scalar = f32;
 
     #[inline]
     fn sample(&self, p: [f32; 3]) -> f32 {
-        let xz = Vec2::new(p[0], p[2]);
-        let (top, snow) = self.top_and_snow(xz);
-        let slab = (p[1] - (top + snow)).max((top - self.cell_size) - p[1]);
-        self.base.sample(p).min(slab)
+        let (above, below) = self.slab_terms(p);
+        self.base.sample(p).min(above.max(below))
+    }
+
+    /// The wrapped field's gradient where its value wins the union, the snow slab's own where
+    /// the slab does.
+    ///
+    /// The default central difference of this field is exactly zero where the base's surface
+    /// lies on a sample plane with the base solid on both sides of it — a box standing flush on
+    /// the ground, or a column flush on a carved floor: isomesh's marching cubes asserts `zero
+    /// gradient at a surface vertex` in debug and emits a broken normal in release. The wrapped
+    /// field's gradient is analytic there, so it is passed through; a wrapped field that
+    /// overrides none still answers its own central differences, because the call is a virtual
+    /// one on `gradient` and falls back to `Sdf`'s default only when the field does not override
+    /// it.
+    #[inline]
+    fn gradient(&self, p: [f32; 3]) -> [f32; 3] {
+        let base = self.base.sample(p);
+        let (slab, slab_gradient) = self.slab(p);
+        if base <= slab {
+            self.base.gradient(p)
+        } else {
+            slab_gradient
+        }
     }
 }
 
