@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **Heat haze: the air over a fire shimmers, bending the scene behind it (#50).** `HeatHazePlugin` (in `ElementsPlugins`) draws a fullscreen refraction pass after the main pass and before tonemapping. A host publishes its fires as plain data in `HeatHaze` — `HeatEmitter { position, radius, strength }`, at most `MAX_HEAT_EMITTERS` (8), the first kept — so `bevy_lights` or a game's own billboards need no new dependency: a hot plume is a low-index core, so the scene behind it is pushed outward from the flame's screen axis by the plume's transverse index gradient (Raffel 2015, `ε = (1/n₀) ∫ ∂n/∂y dz`; Real-Time Rendering §9.5, a gradual index change bends the ray), through scrolling noise that rises at the flame's convection. The warp is a share of the plume's own screen radius, so it shrinks with distance, and it is cut off where the plume is smaller than two pixels; the pass reads the depth prepass, so a fire behind a wall does not haze the wall. With no emitter the pass does not run and the frame is untouched. `HeatHazeStats` reports what was bound and how many frames drew. Captures: `/tmp/fleet/haze-off.png` and `/tmp/fleet/haze-on.png` from `tests/gpu_heat_haze.rs`. `docs/research/heat-haze.md`.
+
 ## [0.8.0] - 2026-11-06
 
 ### Changed

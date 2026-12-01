@@ -68,6 +68,8 @@ isomesh = { version = "0.0.15", optional = true }
 bevy = { version = "0.20.0", features = ["jpeg"] }
 serde_json = "1"
 log = "0.4"
+# The heat-haze GPU test writes its haze-on and haze-off captures as PNGs for review.
+png = "0.18"
 
 # Compute shaders are not in WebGL2, so wasm means WebGPU. `web` makes `bevy::platform::time::Instant`
 # use `web_time` rather than a `std::time::Instant` whose `now()` panics on wasm.

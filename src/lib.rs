@@ -11,6 +11,7 @@ mod flash;
 mod flora;
 mod fog;
 mod gpu;
+mod heat_haze;
 mod hydrology;
 mod lightning;
 mod paths;
@@ -111,6 +112,9 @@ pub use hydrology::{
 
 // Ground cover: snow and wetness maps.
 pub use cover::{CoverState, CoverStats, GroundCoverPlugin, SnowSettings, WetnessSettings};
+
+// Heat haze: hot air shimmering over a host's fires.
+pub use heat_haze::{HeatEmitter, HeatHaze, HeatHazePlugin, HeatHazeStats, MAX_HEAT_EMITTERS};
 
 // Trails: footprints, ruts and tracks in snow, sand and mud.
 pub use trails::{Imprint, TrailGround, TrailSettings, TrailState, TrailsPlugin};

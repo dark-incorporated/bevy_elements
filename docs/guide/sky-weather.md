@@ -128,6 +128,30 @@ fn strategy_view(mut commands: Commands) {
 
 ![The isometric town under forced Rain, animated: wind-slanted drops over the meadow, the HUD reading Rain (forced) at 4.8 mm/h](../media/precipitation_look.gif)
 
+## Heat haze
+
+Hot air bends light: a ray through a plume curves away from its hot, low-index core, so the scene behind a fire
+shimmers outward from it (`docs/research/heat-haze.md`). `HeatHazePlugin` (in `ElementsPlugins`) draws that as a
+fullscreen pass after the main pass and before tonemapping, and it takes plain data, so any host — `bevy_lights` or
+your own billboards — publishes its fires:
+
+```rust
+# use bevy::prelude::*;
+# use bevy_elements::*;
+# #[derive(Component)] struct Flame;
+fn publish_the_fires(flames: Query<&Transform, With<Flame>>, mut haze: ResMut<HeatHaze>) {
+    // `position` is world units at the fire's foot; `radius` is its half width, m; `strength` 0–1.
+    haze.set(flames.iter().map(|t| HeatEmitter::new(t.translation(), 0.4, 1.0)));
+}
+```
+
+`HeatHaze` holds at most `MAX_HEAT_EMITTERS` (8) — each costs two noise samples a pixel — and keeps the first.
+The plume stands 2.5 radii above the fire, wavers fastest near the flame, rises with its convection, and thins
+with height; it fades with distance because the displacement follows the plume's own screen size, so a fire a
+kilometre off hazes a couple of pixels rather than a hole. A fire behind a wall does not haze the wall (the pass
+reads the depth prepass), and with no emitters the pass does not run and the frame is untouched. `HeatHazeStats`
+reports what the render world bound and how many frames it drew.
+
 ## Lightning
 
 Strikes are a Poisson process at `Weather::storminess / 60` per second of `Time<Virtual>`, uniform over an 8 km disc around the followed camera and deterministic from `Climate::seed`. Each one writes `LightningStrike { position, seed }`, spawns a bolt (a channel with side branches, then 1–3 restrikes 40–80 ms apart), lights the ground with a 1e8 lm `PointLight`, writes `LightningFlash` for the clouds, and writes `Thunder { position, distance_m, loudness }` `distance_m / 343` s of real time later. `StrikeLightning { at }` scripts a strike. The bolt's brightness is multiplied by the camera's exposure and clamped, so it saturates at night and fades by day. The strike process and messages run without a renderer.

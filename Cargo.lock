@@ -861,6 +861,7 @@ dependencies = [
  "bytemuck",
  "isomesh",
  "log",
+ "png",
  "serde",
  "serde_json",
 ]
