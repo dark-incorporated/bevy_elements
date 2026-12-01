@@ -4,6 +4,10 @@
 
 - **The settings types describe themselves: the three setups and the cover schema are `Reflect` resources with a range per bounded field (#57).** `EnvironmentSetup`, `SurfaceSetup` and `TerrainSetup` derive `Resource` and carry `#[reflect(Resource)]`, and `ElementsCorePlugin` registers them — with `SurfaceCover` and `CoverBand`, the per-material snow and wet film — in the `AppTypeRegistry`, so a host's `bevy_gooey` inspector draws the crate's own field tree instead of a hand-written mirror of it (bevy_dark_factory's `FamilyView`). Each numeric field the model bounds on both ends carries that bound as a range attribute the inspector reads for its slider — `climate.mean_humidity` 0–1, `location.latitude_deg` ±90°, `erosion.talus_deg` `TALUS_DEG_RANGE`, `CoverBand::amount` 0–1 — and **each published range is one statement with `validate`**: `hour` publishes `HOUR_RANGE`, which ends one `f64` below the 24 h wrap, and the angles of repose publish `TALUS_DEG_RANGE`, which ends one `f32` inside `(0°, 90°)`, so a value a panel can reach is a value `apply` accepts and the value it must not reach is the one `validate` refuses. `EnvironmentSetup::validate` now also refuses a date that is not a day of its month (a panel can write 31 February; `CivilDate::day`'s range cannot read the month beside it). **The crate inserts no setup**: a host that wants a panel puts the setup in the world itself (`insert_resource`) and targets it with `InspectTarget::resource`, and forcing or releasing weather stays the host's own operation, since `forced_weather` is an `Option` a reflect inspector draws read-only. No `bevy_gooey` dependency: no field carries an `InspectStep`, and an inspector derives its step from the range. `docs/research/reflect-settings.md`.
 
+### Fixed
+
+- `SnowyField`'s gradient follows the field it wraps, so a flush seam under snow meshes (#58)
+
 ## [0.8.0] - 2026-11-06
 
 ### Changed

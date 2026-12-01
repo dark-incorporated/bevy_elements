@@ -98,6 +98,10 @@ required-features = ["serde"]
 name = "surface_setup"
 required-features = ["serde"]
 
+[[test]]
+name = "voxel_snowy_gradient"
+required-features = ["isomesh"]
+
 [lints.rust]
 missing_docs = "warn"
 unsafe_code = "forbid"
