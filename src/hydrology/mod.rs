@@ -26,6 +26,7 @@ pub use water::{
 };
 
 use std::collections::VecDeque;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -53,6 +54,14 @@ use model::{
 
 /// Largest water readback edge: a larger simulation grid is box-averaged down by 2 first.
 const DEPTH_READBACK_MAX_CELLS: u32 = 1024;
+
+/// The interval an angle of repose lives in, degrees: strictly between 0° and 90°, its ends the
+/// nearest `f32` inside them. [`ErosionSettings::talus_deg`] and
+/// [`DustSettings::talus_deg`](crate::DustSettings::talus_deg) are validated on exactly this
+/// interval, and a reflect inspector draws its slider over it, so a panel's number row cannot land
+/// on a 0° or 90° repose the setup would refuse.
+pub const TALUS_DEG_RANGE: RangeInclusive<f32> =
+    RangeInclusive::new(0.0_f32.next_up(), 90.0_f32.next_down());
 
 /// What happens at the edge of the terrain.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
@@ -119,20 +128,26 @@ pub struct ErosionSettings {
     pub capacity: f32,
     /// Dissolve fraction `K_s` per 20 ms step of the difference to capacity; scaled by
     /// `step_s / 0.02` and capped at 1 per step. Default 0.03.
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub dissolve: f32,
     /// Deposit fraction `K_d`, as `dissolve`. Default 0.03.
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub deposit: f32,
     /// The smallest slope sine used for the capacity, so flat water still carries a little.
     /// Default 0.05 (2.9°).
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub min_tilt: f32,
     /// The angle of repose, degrees: thermal erosion moves loose sediment from slopes steeper
     /// than this. Bedrock moves only above this plus 10°, and only during an [`ErodeTerrain`]
     /// bake: a rock face stands at any angle on game time. Default 35.
+    #[reflect(@TALUS_DEG_RANGE)]
     pub talus_deg: f32,
     /// The fraction of the largest stable transfer that one thermal pass (every 4th substep)
     /// moves. Default 0.15.
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub thermal_rate: f32,
     /// Multiplies `dissolve`, `deposit` and `thermal_rate` (each capped at 1). Default 1.
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub strength: f32,
 }
 

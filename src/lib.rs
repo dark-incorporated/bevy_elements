@@ -46,8 +46,8 @@ pub use query::{Environment, EnvironmentSnapshot, GroundLook};
 
 // Celestial: clock, location, sun, moon, exposure; `astro` holds the ephemeris functions.
 pub use celestial::{
-    CelestialPlugin, CelestialSettings, CivilDate, ElementsExposure, GeoLocation, Moon, Sun,
-    SunState, WorldClock, astro, light,
+    CelestialPlugin, CelestialSettings, CivilDate, ElementsExposure, GeoLocation, HOUR_MAX_H,
+    HOUR_RANGE, Moon, Sun, SunState, WorldClock, astro, light,
 };
 
 // Climate, seasons, weather.
@@ -104,9 +104,9 @@ pub use dust::{DustPlugin, DustSettings, DustStats};
 // Hydrology and erosion.
 pub use hydrology::{
     ErodeTerrain, ErosionSettings, HydrologyBoundary, HydrologyPlugin, HydrologySettings,
-    HydrologyStats, MAX_WATER_SOURCES, StillWater, TerrainBaked, WaterExtension, WaterMaterial,
-    WaterParams, WaterPatch, WaterPlugin, WaterSettings, WaterSink, WaterSource, WaterState,
-    evaporation_mm_h,
+    HydrologyStats, MAX_WATER_SOURCES, StillWater, TALUS_DEG_RANGE, TerrainBaked, WaterExtension,
+    WaterMaterial, WaterParams, WaterPatch, WaterPlugin, WaterSettings, WaterSink, WaterSource,
+    WaterState, evaporation_mm_h,
 };
 
 // Ground cover: snow and wetness maps.

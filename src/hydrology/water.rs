@@ -15,6 +15,7 @@
 #[cfg(test)]
 mod model;
 
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -136,8 +137,10 @@ pub struct WaterSettings {
     /// Default 0.05.
     pub foam_thickness_m: f32,
     /// Albedo of foam. Default 0.9.
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub foam_albedo: f32,
     /// Perceptual roughness of foam. Default 0.8.
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub foam_roughness: f32,
     /// World size of one tile of the normal map, m. Default 8.
     pub tile_m: f32,

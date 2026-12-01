@@ -1,8 +1,20 @@
 //! Calendar, world clock and observer location.
 
+use std::ops::RangeInclusive;
+
 use bevy::prelude::*;
 
 use crate::plugin::ElementsSystems;
+
+/// End of the day, exclusive, hours: the clock wraps to 0 at this hour and a setup refuses it, so
+/// `hour`'s own interval is `[0, HOUR_MAX_H)`.
+pub const HOUR_MAX_H: f64 = 24.0;
+
+/// The interval `hour` lives in, as a reflect inspector draws it: `[0, HOUR_MAX_H)`, its end the
+/// largest hour strictly below the wrap. A number row holds a typed value to its range's end and
+/// clamps a drag to it, so a panel that landed on `HOUR_MAX_H` itself would write an hour
+/// [`EnvironmentSetup::validate`](crate::EnvironmentSetup::validate) refuses.
+pub const HOUR_RANGE: RangeInclusive<f64> = RangeInclusive::new(0.0, HOUR_MAX_H.next_down());
 
 /// A proleptic Gregorian calendar date.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Reflect)]
@@ -11,8 +23,13 @@ pub struct CivilDate {
     /// Astronomical year (1 BC is 0).
     pub year: i32,
     /// Month, 1–12.
+    #[reflect(@RangeInclusive::<i32>::new(1, 12))]
     pub month: u8,
-    /// Day of month, 1–31.
+    /// Day of month, 1–31 (the month's own length is checked by
+    /// [`EnvironmentSetup::validate`](crate::EnvironmentSetup::validate): a panel can write 31
+    /// February, and a date past its month's end is refused there rather than by this range, which
+    /// cannot depend on the month beside it).
+    #[reflect(@RangeInclusive::<i32>::new(1, 31))]
     pub day: u8,
 }
 
@@ -96,7 +113,8 @@ const fn days_in_month(year: i32, month: u8) -> u8 {
 pub struct WorldClock {
     /// Local calendar date.
     pub date: CivilDate,
-    /// Local time of day, hours in [0, 24).
+    /// Local time of day, hours in [0, [`HOUR_MAX_H`]).
+    #[reflect(@HOUR_RANGE)]
     pub hour: f64,
     /// Game seconds per real second. Default 60 (one game hour per real minute).
     pub time_scale: f32,
@@ -153,9 +171,9 @@ impl WorldClock {
     /// Move the clock by `hours` (negative moves back), rolling the date.
     pub fn advance_hours(&mut self, hours: f64) {
         let total = self.hour + hours;
-        let days = (total / 24.0).floor();
-        self.hour = total - days * 24.0;
-        if self.hour >= 24.0 {
+        let days = (total / HOUR_MAX_H).floor();
+        self.hour = total - days * HOUR_MAX_H;
+        if self.hour >= HOUR_MAX_H {
             self.hour = 0.0;
         }
         if days != 0.0 {
@@ -169,10 +187,13 @@ impl WorldClock {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct GeoLocation {
     /// Geographic latitude, degrees north (negative south). Default 45.
+    #[reflect(@RangeInclusive::<f64>::new(-90.0, 90.0))]
     pub latitude_deg: f64,
     /// Geographic longitude, degrees east (negative west). Default 0.
+    #[reflect(@RangeInclusive::<f64>::new(-180.0, 180.0))]
     pub longitude_deg: f64,
     /// Local civil time minus UTC, hours. Default 0.
+    #[reflect(@RangeInclusive::<f64>::new(-14.0, 14.0))]
     pub utc_offset_hours: f64,
 }
 

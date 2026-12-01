@@ -13,7 +13,7 @@ use bevy::light::light_consts::lux;
 use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, SunDisk, VolumetricLight};
 use bevy::prelude::*;
 
-pub use clock::{CivilDate, GeoLocation, WorldClock};
+pub use clock::{CivilDate, GeoLocation, HOUR_MAX_H, HOUR_RANGE, WorldClock};
 pub(crate) use clock::{ClockJump, plugin as clock_plugin};
 
 use crate::climate::Weather;

@@ -1,5 +1,7 @@
 //! The climate: what the weather of a place is like on average.
 
+use std::ops::RangeInclusive;
+
 use bevy::prelude::*;
 
 use crate::celestial::CivilDate;
@@ -72,16 +74,22 @@ pub struct Climate {
     /// Half the afternoon-to-dawn swing within a day, °C. The maximum falls at 15:00.
     pub diurnal_amplitude_c: f32,
     /// Day of year (1–365) of the warmest daily mean, northern hemisphere.
+    #[reflect(@RangeInclusive::<i32>::new(1, 366))]
     pub warmest_day: u16,
     /// Mean relative humidity, 0–1.
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub mean_humidity: f32,
     /// How readily the scheduler moves into wet presets, 0–1. 0.35 is a temperate baseline.
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub wet_hour_probability: f32,
     /// Approximate fraction of hours in thunderstorms, 0–1 (summer-weighted).
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub storm_share: f32,
     /// Approximate fraction of hours in fog, 0–1.
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub fog_share: f32,
     /// Approximate fraction of hours in dust storms, 0–1. 0 disables them.
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub dust_share: f32,
     /// Unit XZ direction the prevailing wind blows toward.
     pub prevailing_wind: Vec2,
