@@ -137,14 +137,19 @@ fn main() {
     };
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowPlugin {
-                primary_window: Some(Window {
-                    resolution: WindowResolution::new(width, height),
-                    present_mode: PresentMode::AutoNoVsync,
+            // No audio: this example measures the GPU and is run unattended, and a host with no
+            // sound device makes `bevy_audio` log an error every frame — enough output to fill a
+            // log's volume (a 7 GB log on big, 2026-12-01).
+            DefaultPlugins
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        resolution: WindowResolution::new(width, height),
+                        present_mode: PresentMode::AutoNoVsync,
+                        ..default()
+                    }),
                     ..default()
-                }),
-                ..default()
-            }),
+                })
+                .disable::<bevy::audio::AudioPlugin>(),
             RenderDiagnosticsPlugin,
             bevy::diagnostic::FrameTimeDiagnosticsPlugin::default(),
             elements,

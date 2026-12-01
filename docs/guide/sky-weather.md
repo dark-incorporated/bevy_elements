@@ -13,6 +13,7 @@ Celestial bodies, climate and the weather scheduler, the GPU wind field, fog, cl
 | `CloudPlugin` | `clouds` | Volumetric clouds ray-marched in compute from a weather map that follows `Weather` (cover, type, precipitation), lit with the sun colour from Bevy's atmosphere and composited before tonemapping; a cloud shadow map (`CloudShadows`) that dims the sun and shades the ground; rainbows (`RainbowSettings`) where a shower stands opposite a low sun |
 | `LightningPlugin` | `lightning` | Seeded Poisson strikes from `Weather::storminess`, Reed & Wyvill bolts as additive ribbons, a flash `PointLight`, `LightningFlash`, and `Thunder` delayed by distance / 343 s |
 | `PrecipitationPlugin` | `precipitation` | Rain and snow as a GPU particle set in a 60 m box around the camera (Marshall–Palmer drop sizes and fall speeds, wind-field advection, `PrecipitationBlocker` roofs, ground splashes), drawn soft-faded against the depth prepass; the far-field shafts and haze are part of `FogPlugin`'s density kernel |
+| `HeatHazePlugin` | `heat_haze` | The shimmer of hot air over a host's fires: `HeatHaze` holds the host's plain-data `HeatEmitter`s (position, radius, strength; at most `MAX_HEAT_EMITTERS`), and a fullscreen `Core3d` pass before tonemapping pushes the scene behind each plume outward from it through scrolling noise that rises with convection, fading with height and with the plume's screen size; the flame itself is untouched, a fire behind a wall does not haze it, and with no emitter the pass does not run; `HeatHazeStats` reports what drew |
 | `TerrainPlugin` | `terrain` | A heightfield `Terrain` (procedural presets, a height map or level ground) generated on the GPU into per-cell layers, drawn with a CDLOD patch pool and a slope/sediment layer-blending material — the rock wears its own material (a succession of bedded layers, each of its own colour, a palette of different rock, two families of joints, fractures, a grain and a relief of its own) and breaks into irregular fragments of many sizes — the pieces a rock mass is made of, each a flat facet with its own tone and a dark joint at its edge and the ground's turf, soil and sand wear theirs, with patches of bare earth at a scale of tens of metres and a palette of dry and fresh grass over the turf, so the ground is a meadow and not one green — and the scree at the rock's foot is a scatter of stones of many sizes with turf between them, not a band of mixed colour — or shaded on your own mesh with `GroundExtension`; `Environment::terrain_height`; the wind solid mask and precipitation use its height |
 | `WeatheredPlugin` | `weathered` | `WeatheredMaterial` for any mesh: wet surfaces darken and gloss, rain streaks down walls, up-facing faces whiten under snow with `bevy_flora`'s curve, cloud shadows; one shared `ElementsGlobals` storage buffer, a per-material `exposure` for shelter |
 | `HydrologyPlugin` | `hydrology` | Flooding, rivers and lakes as one shallow-water field on the terrain grid (Mei et al. 2007 virtual pipes with a depth-dependent pipe area and Manning friction), `WaterSource` and `WaterSink`, rain split into rain and snow per cell, hydraulic erosion with flux-form sediment transport, thermal erosion, `ErodeTerrain` bakes, and `Environment::water_depth` / `water_velocity` |
@@ -145,11 +146,16 @@ fn publish_the_fires(flames: Query<&Transform, With<Flame>>, mut haze: ResMut<He
 }
 ```
 
-`HeatHaze` holds at most `MAX_HEAT_EMITTERS` (8) — each costs two noise samples a pixel — and keeps the first.
-The plume stands 2.5 radii above the fire, wavers fastest near the flame, rises with its convection, and thins
-with height; it fades with distance because the displacement follows the plume's own screen size, so a fire a
-kilometre off hazes a couple of pixels rather than a hole. A fire behind a wall does not haze the wall (the pass
-reads the depth prepass), and with no emitters the pass does not run and the frame is untouched. `HeatHazeStats`
+`HeatHaze` holds at most `MAX_HEAT_EMITTERS` (8) and keeps the first; the live ones are compacted, so a fire that
+has gone out does not hide the one behind it in the list. Each emitter costs one `perlin3` pair per pixel of plume
+it covers; `docs/guide/performance.md` has the measured number at 4K with eight fires filling the frame. The haze
+rises from the flame's tip (a fire is never refracted by its own heat), wavers fastest just above it, thins with
+height, and fades with distance because the displacement follows the plume's own screen size, so a fire a
+kilometre off hazes a couple of pixels rather than a hole. The scene is pushed **outward** from the flame (a hot
+core is a diverging lens). A fire behind a wall does not haze the wall (the pass reads the depth prepass); outside
+every plume the pass is an identity pixel for pixel, and with no live emitter it does not run at all. The pass
+needs `Msaa::Off`, which `ElementsCamera` inserts — a camera with MSAA on is skipped with one warning.
+`HeatHazeStats`
 reports what the render world bound and how many frames it drew.
 
 ## Lightning

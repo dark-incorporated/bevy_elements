@@ -115,9 +115,12 @@ fn setup(
     }
     if let Some(strengths) = fire.strengths {
         let mut haze = HeatHaze::default();
-        haze.set(strengths.iter().enumerate().map(|(i, s)| {
-            HeatEmitter::new(fire_position(i), FIRE_RADIUS, *s)
-        }));
+        haze.set(
+            strengths
+                .iter()
+                .enumerate()
+                .map(|(i, s)| HeatEmitter::new(fire_position(i), FIRE_RADIUS, *s)),
+        );
         commands.insert_resource(haze);
     }
 }
@@ -205,27 +208,6 @@ fn diff(a: &[[f32; 3]], b: &[[f32; 3]], over: f32) -> Change {
     }
 }
 
-/// The mean absolute difference of two frames over the pixels `keep` selects, and the peak.
-fn diff_in(a: &[[f32; 3]], b: &[[f32; 3]], keep: impl Fn(usize, usize) -> bool) -> (f64, f64) {
-    let (mut sum, mut peak, mut n) = (0.0f64, 0.0f64, 0usize);
-    for y in 0..SIZE as usize {
-        for x in 0..SIZE as usize {
-            if !keep(x, y) {
-                continue;
-            }
-            let k = y * SIZE as usize + x;
-            let d = (0..3)
-                .map(|c| (a[k][c] - b[k][c]).abs() as f64)
-                .sum::<f64>()
-                / 3.0;
-            sum += d;
-            peak = peak.max(d);
-            n += 1;
-        }
-    }
-    (sum / n.max(1) as f64, peak)
-}
-
 /// Whether a pixel is the fire's own: `srgb(1, 0.55, 0.12)` drawn unlit is an orange whose red
 /// leads its green by more than twice and its blue by more than four. The posts are neutral
 /// grey, the sky blue and the ground a pale grey-blue, so none of them passes.
@@ -274,11 +256,7 @@ fn edge_centroid(frame: &[[f32; 3]], y: usize, x0: i64, half: i64) -> f64 {
 
 /// Every post edge on row `y`, as `(x, shift in px)`: a peak of the quiet frame's gradient, its
 /// centroid in each frame, and the difference (`+` toward larger x).
-fn edge_shifts(
-    quiet: &[[f32; 3]],
-    hazy: &[[f32; 3]],
-    y: usize,
-) -> Vec<(f64, f64)> {
+fn edge_shifts(quiet: &[[f32; 3]], hazy: &[[f32; 3]], y: usize) -> Vec<(f64, f64)> {
     let mut out = Vec::new();
     let mut x = 2i64;
     while x < SIZE as i64 - 2 {
@@ -404,6 +382,13 @@ fn gpu_emitters_warp_the_scene() {
         strengths: Some(&[1.0]),
     });
     let hazy = frame(&mut on, 8);
+    // And the same burning scene a second time: both ran the pass (and so both flipped the
+    // ping-pong pair), so any difference between them is the renderer's, not the pass's.
+    let mut onagain = build(Fire {
+        flames: 1,
+        strengths: Some(&[1.0]),
+    });
+    let hazy2 = frame(&mut onagain, 8);
     let noisy = |x: usize, y: usize| {
         let k = y * SIZE as usize + x;
         (0..3).any(|c| quiet[k][c] != quiet2[k][c])
@@ -463,6 +448,59 @@ fn gpu_emitters_warp_the_scene() {
         }
     }
     println!("the horizon band outside the plume: {moved} deterministic pixels moved");
+    {
+        // The same two frames, both with the pass: if the band is static there, the movement
+        // above is the ping-pong flip's own (a downstream pass writing to whichever half is
+        // "main" that frame), not the heat haze's sampling.
+        let mut both = 0usize;
+        let mut peak = 0.0f64;
+        for y in 240..276 {
+            for x in 0..SIZE as usize {
+                let k = y * SIZE as usize + x;
+                if hazy[k] != hazy2[k] {
+                    both += 1;
+                    peak = peak.max(
+                        (0..3)
+                            .map(|c| (hazy[k][c] - hazy2[k][c]).abs() as f64)
+                            .sum::<f64>()
+                            / 3.0,
+                    );
+                }
+            }
+        }
+        println!("  the same burning scene twice: {both} pixels differ, largest {peak:.3e}");
+    }
+    for y in [254usize, 255, 256, 257, 258] {
+        let k = y * SIZE as usize + 20;
+        println!("  row {y} x 20: off {:?} on {:?}", quiet[k], hazy[k]);
+    }
+    for y in 240..276 {
+        let xs: Vec<usize> = (0..SIZE as usize)
+            .filter(|x| {
+                far(*x)
+                    && !noisy(*x, y)
+                    && quiet[y * SIZE as usize + *x] != hazy[y * SIZE as usize + *x]
+            })
+            .collect();
+        if !xs.is_empty() {
+            let peak = xs
+                .iter()
+                .map(|x| {
+                    let k = y * SIZE as usize + x;
+                    (0..3)
+                        .map(|c| (quiet[k][c] - hazy[k][c]).abs() as f64)
+                        .sum::<f64>()
+                        / 3.0
+                })
+                .fold(0.0f64, f64::max);
+            println!(
+                "row {y}: {} moved, x {}..{}, largest {peak:.3e}",
+                xs.len(),
+                xs[0],
+                xs[xs.len() - 1]
+            );
+        }
+    }
     assert_eq!(
         moved, 0,
         "outside the plume the pass must be an identity, the horizon band included"
@@ -532,7 +570,7 @@ fn gpu_emitters_warp_the_scene() {
         assert!(size > 1024, "{path} is a real image ({size} bytes)");
     }
 
-    for app in [&mut off, &mut twin, &mut on] {
+    for app in [&mut off, &mut twin, &mut on, &mut onagain] {
         app.world_mut().write_message(AppExit::Success);
         app.update();
     }

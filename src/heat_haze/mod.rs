@@ -2,14 +2,15 @@
 //! scene behind it (issue #50, `docs/research/heat-haze.md`).
 //!
 //! A game publishes its fires as plain data — [`HeatEmitter`] — in the [`HeatHaze`] resource
-//! (at most [`MAX_HEAT_EMITTERS`] of them, the ones the host set); [`HeatHazePlugin`] warps the
-//! frame behind each one in a fullscreen pass after the main pass, through the plume's own
-//! transverse index gradient, which rises with the fire's convection and fades with height and
-//! with distance. It needs no sibling crate: a host that draws its own flames, `bevy_lights` or
-//! not, publishes their positions here.
+//! (at most [`MAX_HEAT_EMITTERS`] of them); [`HeatHazePlugin`] warps the frame over each one in a
+//! fullscreen pass after the main pass, through the plume's own transverse index gradient, which
+//! rises with the fire's convection and fades with height and with distance. A hot core is a
+//! diverging lens, so the scene above a fire is pushed outward from it, and the haze starts at the
+//! flame's tip, so the fire keeps its own silhouette.
 //!
-//! With no emitters the pass does not run and the frame is untouched. It reads the depth
-//! prepass, so a fire behind a wall does not haze the wall.
+//! Every pixel no plume reaches is returned unchanged, and with no live emitter the pass does not
+//! run at all. It reads the depth prepass, so a fire behind a wall does not haze the wall. It
+//! needs `Msaa::Off` (which `ElementsCamera` inserts) and an HDR camera.
 
 mod gpu;
 
@@ -25,10 +26,10 @@ use crate::gpu::grid::storage_buffer;
 use crate::plugin::{ElementsUnits, ElementsView, ensure_gpu_core, needs_depth_prepass};
 
 /// Most emitters a frame uploads; a host that publishes more keeps the first this many and is
-/// warned once. Every emitter costs one `perlin3` pair a pixel of the plume it covers, so the
-/// pass's cost is the plume area it touches, not the frame: measured at 3840 × 2160 with eight
-/// emitters filling the frame, `docs/guide/performance.md` gives the number. Mirrors
-/// `HEAT_EMITTERS` in `haze.wesl`, which the tests hold equal.
+/// warned once. A pixel pays one projection an emitter until the plume's screen box rejects it,
+/// and two noise samples only where the plume reaches, so the pass's cost is the plume area the
+/// frame covers: 0.32 ms at 1920 × 1080 and 0.20 ms at 3840 × 2160 with eight fires across the
+/// frame, measured (`docs/guide/performance.md`). Mirrors `HEAT_EMITTERS` in `haze.wesl`.
 pub const MAX_HEAT_EMITTERS: usize = 8;
 
 /// A flame's height in its own radii: a flame is about two and a half times as tall as wide.
@@ -151,7 +152,6 @@ impl HeatHaze {
     pub fn clear(&mut self) {
         self.emitters.clear();
     }
-
 }
 
 fn warn_once() {
@@ -246,9 +246,7 @@ impl Plugin for HeatHazePlugin {
 /// The records a frame uploads and how many of them are live: the live emitters **compacted into
 /// the leading slots**, the rest zeroed, so the shader's `count` heads exactly the records it
 /// reads. Pure, so a test counts it with no GPU.
-pub(crate) fn records(
-    emitters: &[HeatEmitter],
-) -> ([HeatRecord; MAX_HEAT_EMITTERS], u32) {
+pub(crate) fn records(emitters: &[HeatEmitter]) -> ([HeatRecord; MAX_HEAT_EMITTERS], u32) {
     let mut out = [HeatRecord::default(); MAX_HEAT_EMITTERS];
     let mut live = 0;
     for emitter in emitters {
@@ -349,7 +347,11 @@ mod tests {
             HeatEmitter::new(Vec3::new(-3.0, 1.0, 0.0), 1.0, 0.0),
         ];
         let (data, count) = records(&emitters);
-        assert_eq!(data.len(), MAX_HEAT_EMITTERS, "the buffer's size never changes");
+        assert_eq!(
+            data.len(),
+            MAX_HEAT_EMITTERS,
+            "the buffer's size never changes"
+        );
         assert_eq!(count, 1, "the one live emitter is the one record");
         assert_eq!(data[0].base, Vec4::new(1.0, 0.0, 2.0, 0.5));
         assert!((data[0].plume.x - 0.75).abs() < 1e-6);
@@ -400,7 +402,11 @@ mod tests {
         ];
         let (data, count) = records(&emitters);
         assert_eq!(count, 1, "one live emitter is one record");
-        assert_eq!(data[0].base, Vec4::new(1.0, 2.0, 3.0, 0.5), "the live one leads");
+        assert_eq!(
+            data[0].base,
+            Vec4::new(1.0, 2.0, 3.0, 0.5),
+            "the live one leads"
+        );
         assert_eq!(data[1], HeatRecord::default(), "and nothing follows it");
     }
 

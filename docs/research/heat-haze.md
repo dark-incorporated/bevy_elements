@@ -47,48 +47,69 @@ host glue and this crate never learns about it.
 HeatEmitter { position: Vec3 (world units), radius: f32 (m), strength: f32 (0 = off) }
 ```
 
-The plume is the vertical segment from `position` up `PLUME_HEIGHT_PER_RADIUS · radius`
-(the flame and the hot air over it). `radius` is the fire's half-width, not the haze's extent:
-the haze shows out to about twice it, where the index gradient peaks.
+`position` is the fire's foot. Its flame is `FLAME_HEIGHT_PER_RADIUS · radius` tall, and the hot
+air the pass bends stands another `HAZE_HEIGHT_PER_RADIUS · radius` above the flame's tip.
+`radius` is the fire's half-width, not the haze's extent: the haze shows out to about twice it,
+where the index gradient peaks.
 
 **`HeatHaze`** (resource) holds the emitters, capped at `MAX_HEAT_EMITTERS`; the frame uploads the
-nearest to the followed camera, as the precipitation blockers do.
+**first** `MAX_HEAT_EMITTERS` it was given, in the host's own order (the precipitation blockers
+sort by distance, but a host's fire order is its own — a game that wants the nearest fires to win
+sorts before it calls `set`), and the live ones are compacted to the front of the buffer so the
+shader's `count` heads exactly the records it reads.
 
 **Deflection profile.** With the hot core's deficit `Δ(r) = Δ₀ exp(−r²/R²)`, the transverse
 gradient `∂n/∂r ∝ r exp(−r²/R²)` peaks at `r = R/√2` and has died by `2R`: that is the pass's
-radial profile, normalised to 1 at its peak. The pixel is pushed *outward* from the plume's
-screen-space axis (Raffel's sign, and the diverging-lens reading of Gladstone–Dale).
+radial profile, normalised to 1 at its peak. A hot core is a **diverging** lens (Gladstone–Dale:
+the hot air has the lower index), so the scene behind the plume is pushed *outward* from the
+plume's screen-space axis. The pass samples `uv − disp` for that: a sampler fed `uv` shows the
+pixel at `uv − d`, so reading inward pushes the background outward. The flame's own silhouette is
+untouched: the haze starts at the flame's tip.
 
-**Screen-space plume.** The base and the plume's top are projected to uv, and so is a point one
-`radius` to the camera's right; the last gives the plume's screen radius. The pixel's distance to
+**Screen-space plume.** The fire's foot, its flame's tip and the plume's top are projected to uv,
+and so is a point one `radius` to the camera's right; the last gives the plume's screen radius.
+The haze's axis runs from the tip to the top, so the amplitude is zero over the flame and ramps
+over the first `FLAME_CLEARANCE` of the plume above the tip. The pixel's distance to
 the projected axis, divided by that radius, is `r`. This one formulation is correct under a
 perspective and an orthographic camera, and it makes the displacement shrink with distance the
 way the plume's image does: a fire a kilometre off warps fewer pixels than one at arm's length,
 and one whose screen radius falls under `MIN_SCREEN_RADIUS` is skipped rather than aliased.
 
-**Turbulence.** The profile is modulated by one scrolling value-noise sample per axis
-(`bevy_elements::noise::perlin3`, two calls), sampled in plume-relative coordinates that rise at
-`RISE_RATE_PER_S` plume heights per second: the shimmer moves upward, faster at a higher flame,
-which is what convection does and what the still frames of a fire never capture.
+**Turbulence.** The profile is modulated by two gradient-noise samples (`bevy_elements::noise::perlin3`:
+one for the radial shape, one for the tangential wobble, on lattices `WOBBLE_OFFSET` apart),
+sampled in plume-relative coordinates that rise at `RISE_RATE_PER_S` plume heights per second:
+the shimmer moves upward, faster at a higher flame, which is what convection does and what the
+still frames of a fire never capture. Two emitters' lattices are `EMITTER_LATTICE_STEP` apart in
+z, so two fires do not shimmer in unison.
 
 **Occlusion.** The depth prepass is read: an emitter whose distance is behind the surface at that
 pixel does not warp it, so a fire behind a wall does not make the wall waver.
+
+**Identity elsewhere.** A pixel that no plume reaches keeps its own value exactly: the shader
+returns a `textureLoad` of the source, not a filtered re-sample of the same coordinate, so the
+horizon's hard line and every other untouched pixel are unchanged.
 
 ## Parameters
 
 | Parameter | Value | Unit | Source |
 |---|---|---|---|
-| `MAX_HEAT_EMITTERS` | 8 | records | cost: 2 noise samples a pixel an emitter; 8 keeps the pass under a millisecond at 1080p |
-| `PLUME_HEIGHT_PER_RADIUS` | 2.5 | — | a flame two and a half times as tall as it is wide; the haze above it |
+| `MAX_HEAT_EMITTERS` | 8 | records | 0.32 ms at 1920 × 1080 with eight fires across the frame; 0.20 ms at 3840 × 2160 but at 675 MHz, a bound rather than a full-clock cost (`docs/guide/performance.md`) |
+| `FLAME_HEIGHT_PER_RADIUS` | 2.5 | radii | a flame two and a half times as tall as it is wide |
+| `HAZE_HEIGHT_PER_RADIUS` | 2.5 | radii | the haze rises another flame-height above the tip |
+| `FLAME_CLEARANCE` | 0.25 | share of the plume | zero over the flame, full a quarter of the way up it, so the fire keeps its silhouette |
 | `PROFILE_PEAK_R` | 1/√2 | radii | `∂/∂r exp(−r²/R²)` (Raffel's gradient) |
 | `PROFILE_END_R` | 2.2 | radii | the gradient has died: `exp(−r²)` at 2.2 is 0.008 |
+| `PROFILE_FADE_START` | 0.7 | share of `PROFILE_END_R` | the profile's cut-off starts here, so it reaches zero without a step |
+| `PLUME_TOP_SHARE` | 0.4 | — | the strength at the plume's top keeps 40 % of its base |
+| `WARP_PER_RADIUS` | 0.2 | — | the displacement at the peak, as a share of the plume's screen radius |
 | `MAX_WARP_UV` | 0.05 | uv | clamp so a strong emitter cannot sample the frame's edge |
-| `MIN_SCREEN_RADIUS` | 0.004 | uv | ≈ 2 px at 512²: below this the plume is aliased, not hazed |
+| `MIN_SCREEN_RADIUS_UV` | 0.004 | uv | ≈ 2 px at 512²: below this the plume is aliased, not hazed |
 | `NOISE_SWING` | 0.35 | — | the profile's own modulation by the turbulence |
 | `NOISE_TANGENT` | 0.25 | — | the tangential wobble, so the shimmer is not purely radial |
 | `RISE_RATE_PER_S` | 1.4 | plume heights/s | convection: a flame-height in about 0.7 s |
-| `NOISE_CELLS` | 3.0 | cells/radius | three cells across the plume's radius |
-| `HEIGHT_FADE` | 0.75 | — | the strength at the plume's top is a quarter of its base |
+| `NOISE_CELLS_R` | 5.0 | cells/radius | five cells across the plume's radius |
+| `WOBBLE_OFFSET` | (31, 7, 0) | cells | the second noise lattice, so the wobble is not the radial pattern |
+| `EMITTER_LATTICE_STEP` | 13 | cells/emitter | two fires' shimmer is decorrelated |
 | `TIME_WRAP_S` | 1024 | s | the shader clock's wrap, as the precipitation pass's, so f32 keeps its resolution |
 
 Every default is the effect's only value; nothing here changes an existing default, so there is
@@ -103,8 +124,10 @@ nothing to migrate.
 - Bindings: the view uniform (dynamic offset), a `HeatParams` uniform, the emitters as a
   read-only storage buffer of `vec4` pairs, the prepass depth, one filtering sampler and the
   source texture. No new texture is allocated.
-- The pass is skipped entirely (no ping-pong flip, no draw) when every emitter is off, behind
-  the camera or sub-pixel: with no emitters the frame is the frame, bit for bit.
+- The pass is skipped entirely (no ping-pong flip, no draw) when no live emitter is followed, and
+  it does not draw on a view with MSAA on or a non-HDR target (it binds a single-sampled depth and
+  samples the main texture, as the clouds' and the precipitation's passes do), with one warning
+  line. With no emitter the frame is the frame, pixel for pixel.
 - The plugin asks for the camera's `DepthPrepass` (`needs_depth_prepass`), as the clouds do.
 
 ## What great looks like
@@ -119,17 +142,26 @@ hole. Nothing at the frame's edge is sampled from outside the frame (no smeared 
 
 ## Validation targets
 
-1. **No emitters, no change**: an app with the plugin and an empty `HeatHaze` renders the same
-   frame, bit for bit, as an app without the plugin (`gpu_no_emitters_draws_nothing`).
+1. **No live emitter, no change**: a switched-off emitter stays inside the renderer's own
+   run-to-run spread (measured in the same test), and `HeatHazeStats` reports 0 records and 0
+   draws (`gpu_no_emitters_draws_nothing`, `tests/heat_haze.rs`).
 2. **Emitters warp, and only near the plume**: one emitter at a fixed point in front of a fixed
-   camera changes the frame in the plume's screen region and leaves a far corner bit-identical
-   (`gpu_emitters_warp_the_scene`).
+   camera changes the frame above the flame and leaves the horizon band and the frame's corner
+   bit-identical, against a same-scene noise pair (`gpu_emitters_warp_the_scene`).
 3. **The capture**: the haze-on and haze-off frames of that scene are written to
    `/tmp/fleet/haze-on.png` and `/tmp/fleet/haze-off.png` for the owner to judge
    (`gpu_emitters_warp_the_scene`, as it renders both).
-4. **The cap**: `HeatHaze` never holds more than `MAX_HEAT_EMITTERS`, and the frame uploads the
-   nearest to the camera, counted with no GPU (`tests/heat_haze.rs`, `heat_haze::tests`).
-5. **Defaults**: `tests/leaf.rs` and every existing GPU test pass unchanged.
+4. **The fire keeps its silhouette**: the cone's flame-coloured pixels change by under 5 %
+   between the two frames (`gpu_emitters_warp_the_scene`; measured 11 449 and 11 449).
+5. **Pushed outward**: each post edge above the flame moves away from the flame's column
+   (`gpu_emitters_warp_the_scene`; measured −1.69 px left of the fire, +0.27 px right of it).
+6. **A dead emitter hides nothing**: a list of `[off, burning]` hazes the burning one
+   (`gpu_a_dead_emitter_ahead_of_a_live_one_does_not_hide_it`,
+   `heat_haze::tests::a_dead_emitter_ahead_of_a_live_one_is_compacted_away`).
+7. **The cap and the count**: `HeatHaze` never holds more than `MAX_HEAT_EMITTERS`, keeps the
+   first, and reports 0 once the last fire goes out (`tests/heat_haze.rs`, `heat_haze::tests`,
+   `gpu_no_emitters_draws_nothing`).
+8. **Defaults**: `tests/leaf.rs` and every existing GPU test pass unchanged.
 
 ## Deviations from this plan
 
@@ -144,6 +176,16 @@ hole. Nothing at the frame's edge is sampled from outside the frame (no smeared 
    away is in a boundary layer the 10 m field does not resolve, so the pass takes no wind input.
 3. **No chromatic term.** Dispersion across the plume is a few hundredths of a pixel at these
    deflections; the pass is a single uv offset for all three channels.
+4. **The haze starts at the flame's tip, with a quarter-plume ramp.** A real plume's gradient is
+   strongest just above the flame, but a fire drawn *through* its own refraction loses its
+   silhouette (measured before this deviation: 25.6 % of the flame's pixels and its base were
+   eaten). The pass's amplitude is zero over the flame and full a `FLAME_CLEARANCE` of the plume
+   above it, which is the smallest change that leaves the fire whole and still wavers the scene
+   just over it.
+5. **Untouched pixels are not re-sampled.** The obvious implementation samples the source texture
+   at `uv` when no plume reaches the pixel; a filtered tap there is not the pixel's own value, and
+   a hard edge (the horizon) moved 230 pixels by up to 12.3 DN. A pixel with no displacement is
+   now a `textureLoad`, which is exact.
 
 ## Pending index
 

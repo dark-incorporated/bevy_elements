@@ -113,21 +113,39 @@ fn heat_haze(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
             continue;
         }
         let foot = rec.base.xyz;
-        let flame_tip = foot + vec3<f32>(0.0, rec.plume.y * units, 0.0);
-        let top = foot + vec3<f32>(0.0, rec.plume.z * units, 0.0);
+        // One projection and a bounding box reject BEFORE the plume's other three: at 4K most
+        // pixels are far from every fire, and projecting all of a plume's points for each of them
+        // was the pass's whole cost (a full-screen pixel pays 4 matrix products an emitter).
+        let foot_p = project_heat(foot, size);
+        if foot_p.z < 0.5 {
+            continue;
+        }
+        // The plume's screen radius, from the radius over the clip w and the vertical projection
+        // scale: `radius_m · units` metres wide at a depth where the frame is `2·w/f` metres tall.
+        let sr = radius_m * units * view.clip_from_view[1][1] * 0.5 * size.y / foot_p.z;
+        if sr < min_radius {
+            continue;
+        }
+        let reach = end * sr;
+        let height_p = (rec.plume.z - rec.plume.y) * units * view.clip_from_view[1][1] * 0.5 * size.y
+            / foot_p.z;
+        let tip_py = foot_p.y - rec.plume.y * units * view.clip_from_view[1][1] * 0.5 * size.y
+            / foot_p.z;
+        if p.x < foot_p.x - reach || p.x > foot_p.x + reach
+            || p.y > foot_p.y + reach
+            || p.y < tip_py - height_p - reach
+        {
+            continue;
+        }
         // A surface nearer than the plume hides it: a fire behind a wall does not haze the wall.
         if scene_m + radius_m < distance(foot / units, eye) {
             continue;
         }
-        let foot_p = project_heat(foot, size);
+        let flame_tip = foot + vec3<f32>(0.0, rec.plume.y * units, 0.0);
+        let top = foot + vec3<f32>(0.0, rec.plume.z * units, 0.0);
         let tip_p = project_heat(flame_tip, size);
         let top_p = project_heat(top, size);
-        let edge_p = project_heat(foot + right * (radius_m * units), size);
         if tip_p.z < 0.5 || top_p.z < 0.5 {
-            continue;
-        }
-        let sr = distance(edge_p.xy, foot_p.xy);
-        if sr < min_radius {
             continue;
         }
         // Along the haze's screen axis (`tip → top`): 0 at the flame's tip, 1 at the plume's top.
