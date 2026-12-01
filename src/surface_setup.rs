@@ -16,8 +16,8 @@ use bevy::prelude::*;
 use crate::setup::{SetupError, bad, within};
 use crate::{
     DustSettings, ErosionSettings, HydrologySettings, ProceduralTerrain, RockSettings,
-    SnowSettings, Terrain, TerrainRender, TerrainSource, TrailSettings, WaterSettings,
-    WaveSettings, WetnessSettings,
+    SnowSettings, TALUS_DEG_RANGE, Terrain, TerrainRender, TerrainSource, TrailSettings,
+    WaterSettings, WaveSettings, WetnessSettings,
 };
 
 /// `v` is finite and at least `lo`.
@@ -43,12 +43,21 @@ fn unit(field: &'static str, v: f32) -> Result<(), SetupError> {
     within(field, v as f64, 0.0, 1.0)
 }
 
-/// An angle strictly between 0° and 90°.
+/// An angle of repose, on [`TALUS_DEG_RANGE`]: the same interval a reflect inspector draws its
+/// slider over, so a value a panel can reach is a value this accepts.
 fn slope(field: &'static str, v: f32) -> Result<(), SetupError> {
-    if v.is_finite() && v > 0.0 && v < 90.0 {
+    let range = TALUS_DEG_RANGE;
+    if v.is_finite() && range.contains(&v) {
         Ok(())
     } else {
-        Err(bad(field, format!("{v} is outside (0, 90) degrees")))
+        Err(bad(
+            field,
+            format!(
+                "{v} is outside ({}, {}) degrees",
+                range.start().next_down(),
+                range.end().next_up()
+            ),
+        ))
     }
 }
 
@@ -72,7 +81,8 @@ fn get<R: Resource + Clone + Default>(world: &World) -> R {
 /// their defaults and unknown fields are an error.
 ///
 /// [`apply_to_world`]: Self::apply_to_world
-#[derive(Clone, Debug, PartialEq, Default, Reflect)]
+#[derive(Resource, Clone, Debug, PartialEq, Default, Reflect)]
+#[reflect(Resource)]
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
@@ -274,7 +284,8 @@ pub enum TerrainSetupSource {
 ///
 /// A `Terrain` is built once when its entity spawns, so a changed setup takes effect by
 /// despawning the terrain entity and spawning a new one from [`terrain`](Self::terrain).
-#[derive(Clone, Debug, PartialEq, Reflect)]
+#[derive(Resource, Clone, Debug, PartialEq, Reflect)]
+#[reflect(Resource)]
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),

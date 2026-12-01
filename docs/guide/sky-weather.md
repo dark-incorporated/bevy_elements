@@ -43,6 +43,8 @@ Celestial bodies, climate and the weather scheduler, the GPU wind field, fog, cl
 
 `Climate` (`temperate`, `alpine`, `desert`, `tropical`, `tundra`) drives an hourly Markov scheduler over ten `WeatherPreset`s, seeded and frozen by a golden test, with temperature from annual and diurnal harmonics and a −6.5 °C/km lapse rate. `Weather` is the blended state every domain reads (cover, precipitation, temperature, humidity, wind, gustiness, visibility, storminess, dust). `WeatherDirector::force(preset, transition)` overrides it and `release(transition)` hands it back to the scheduler, which kept stepping meanwhile. `SeasonState` carries meteorological seasons and 0–1 autumn, leaf-fall and blossom curves; `SurfaceWeathering` the wetness, snow cover and snow depth of exposed ground. Messages: `WeatherChanged`, `SeasonChanged`.
 
+`EnvironmentSetup` is the clock, the place, the climate and the forced weather as one value a level file saves: `validate` names the field that broke its range, `apply_to_world` writes it into a running app, and `capture_from_world` reads it back. It is a `Reflect` resource, so a host's `bevy_gooey` inspector draws its fields, every bounded numeric one with the range `validate` accepts — but the crate never inserts it: put it in the world yourself (`insert_resource`) before targeting it with `InspectTarget::resource`, and turn a panel's edit into an `apply` so the range check stays the one gate. `forced_weather` itself is the host's own control (scheduled, forced to a preset, released), not a drawn field.
+
 **A snow season.** The rain–snow split follows the temperature alone (all snow at −1 °C, all rain at 2 °C), so a cold autumn night snows whatever a game's calendar says. `Climate::snow_season = Some(SnowSeason { first: (11, 14), last: (3, 31) })` gives the dates (local calendar, inclusive, wrapping the year) between which snow may fall: outside them the scheduler never picks Snow or Blizzard and all precipitation falls as rain (`Weather::snow_possible` is 0, and `Weather::snow_fraction` and the cover and hydrology kernels all scale by it), changing phase over the hour before the first day and after the last. A forced Snow or Blizzard still snows; snow already lying melts as usual. Inside the season nothing changes. `docs/research/snow-season.md`; `weathered_town` with `ELEMENTS_CALENDAR=november`.
 
 ![The weathered town at 15:30 in a cool-temperate November, without a snow season (left) and with one from 14 November (right): on the 9th a cold night's snow lies only without the season, the town is wet with it; from the 14th the two are the same](../media/snow_season.png)
@@ -147,16 +149,15 @@ fn publish_the_fires(flames: Query<&Transform, With<Flame>>, mut haze: ResMut<He
 ```
 
 `HeatHaze` holds at most `MAX_HEAT_EMITTERS` (8) and keeps the first; the live ones are compacted, so a fire that
-has gone out does not hide the one behind it in the list. Each emitter costs one `perlin3` pair per pixel of plume
-it covers; `docs/guide/performance.md` has the measured number at 4K with eight fires filling the frame. The haze
+has gone out does not hide the one behind it in the list. Each emitter costs one projection a pixel and two
+`perlin3` samples only where its plume reaches; `docs/guide/performance.md` has the measured cost. The haze
 rises from the flame's tip (a fire is never refracted by its own heat), wavers fastest just above it, thins with
 height, and fades with distance because the displacement follows the plume's own screen size, so a fire a
 kilometre off hazes a couple of pixels rather than a hole. The scene is pushed **outward** from the flame (a hot
 core is a diverging lens). A fire behind a wall does not haze the wall (the pass reads the depth prepass); outside
 every plume the pass is an identity pixel for pixel, and with no live emitter it does not run at all. The pass
 needs `Msaa::Off`, which `ElementsCamera` inserts — a camera with MSAA on is skipped with one warning.
-`HeatHazeStats`
-reports what the render world bound and how many frames it drew.
+`HeatHazeStats` reports what the render world bound and how many draws the pass made.
 
 ## Lightning
 

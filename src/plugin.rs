@@ -412,13 +412,24 @@ pub(crate) struct ElementsView {
 }
 
 /// Shared CPU setup every domain needs: the system sets, the clock, the followed view, the
-/// quality knob and the resources [`Environment`](crate::Environment) reads. Runs without a
-/// renderer (`MinimalPlugins`). Added once by whichever domain comes first.
+/// quality knob, the resources [`Environment`](crate::Environment) reads, and the crate's own
+/// settings types in the `AppTypeRegistry` so a host's reflect inspector can draw them as fields.
+/// Runs without a renderer (`MinimalPlugins`). Added once by whichever domain comes first.
 pub(crate) struct ElementsCorePlugin;
 
 impl Plugin for ElementsCorePlugin {
     fn build(&self, app: &mut App) {
         clock_plugin(app);
+        // The setup types describe themselves to a host's editor: a panel draws the fields of the
+        // reflected type instead of a hand-written mirror of them (`docs/research/reflect-settings.md`).
+        // Registering one type registers every field type it holds, through the type's dependencies.
+        app.register_type::<crate::EnvironmentSetup>()
+            .register_type::<crate::SurfaceSetup>()
+            .register_type::<crate::TerrainSetup>()
+            // A prop's own snow and wet film, which a host's panel edits per material; neither is a
+            // field of the setups, so each is registered on its own.
+            .register_type::<crate::SurfaceCover>()
+            .register_type::<crate::CoverBand>();
         app.configure_sets(
             Update,
             (

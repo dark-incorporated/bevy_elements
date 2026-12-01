@@ -13,6 +13,8 @@ pub(crate) mod model;
 
 use bevy::camera::visibility::VisibilityRange;
 use bevy::platform::collections::HashMap;
+use std::ops::RangeInclusive;
+
 use bevy::prelude::*;
 
 use crate::plugin::{ElementsQuality, ElementsSystems, ElementsUnits, ElementsView};
@@ -42,13 +44,16 @@ use model::{
 pub struct RockSettings {
     /// Cover of a talus apron: the band of slope at a cliff's foot where the terrain material
     /// draws its scree (16°–40°, densest at 26°). Default 0.30.
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub talus_cover: f32,
     /// Cover of the meadow where it is rocky (about a quarter of it, in patches a few hundred
     /// metres across, and more of it the steeper the hillside). Default 0.05 (Golombek's rocky
     /// ground, 4–5 %).
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub meadow_cover: f32,
     /// Cover of the flat meadow away from the rocky patches. Default 0.015 (Golombek's plains,
     /// 1–2 %).
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub meadow_floor: f32,
     /// A multiplier on how far rocks are drawn ([`ElementsQuality::rock_range`] metres per metre
     /// of a rock's diameter). Default 1; 0 draws none.

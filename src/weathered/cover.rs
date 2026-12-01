@@ -1,6 +1,8 @@
 //! A fixed snow and wetness cover for one material: [`SurfaceCover`], its two [`CoverBand`]s and
 //! the CPU query the shader mirrors. See `docs/research/surface-cover.md`.
 
+use std::ops::RangeInclusive;
+
 use bevy::prelude::*;
 
 /// Where one kind of cover (snow or a wet film) lies on a surface: an amount, the steepest face
@@ -22,8 +24,10 @@ use bevy::prelude::*;
 #[cfg_attr(feature = "serde", serde(default))]
 pub struct CoverBand {
     /// Coverage of a face that passes the slope and height tests, 0–1 (clamped).
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub amount: f32,
     /// The steepest face that holds the cover, degrees from horizontal (0–180).
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 180.0))]
     pub max_slope_deg: f32,
     /// The slope range over which coverage falls to 0 below `max_slope_deg`, degrees; 0 for a hard edge.
     pub slope_soft_deg: f32,
