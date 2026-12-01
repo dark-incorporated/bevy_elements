@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **The settings types describe themselves: `EnvironmentSetup`, `SurfaceSetup` and `TerrainSetup` are `Reflect` resources with a range per bounded field (#57).** All three derive `Resource` and carry `#[reflect(Resource)]`, and `ElementsCorePlugin` registers them in the `AppTypeRegistry`, so a host's `bevy_gooey` inspector draws a crate's own field tree instead of a hand-written mirror of it (bevy_dark_factory's `FamilyView`). Each numeric field the model bounds on both ends carries that bound as `#[reflect(@RangeInclusive::<T>::new(lo, hi))]` — `clock.hour` 0–24 h, `location.latitude_deg` ±90°, `climate.mean_humidity` 0–1, `erosion.talus_deg` 0–90°, the rock covers 0–1 — which the inspector reads to draw a slider. No `bevy_gooey` dependency: no field carries an `InspectStep`, and an inspector derives its step from the range. `family_set` stays the one writer of a saved file, so validation, the atomic write and the inverse are unchanged. `docs/research/reflect-settings.md`.
+
 ## [0.8.0] - 2026-11-06
 
 ### Changed

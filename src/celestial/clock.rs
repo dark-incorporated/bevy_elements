@@ -1,5 +1,7 @@
 //! Calendar, world clock and observer location.
 
+use std::ops::RangeInclusive;
+
 use bevy::prelude::*;
 
 use crate::plugin::ElementsSystems;
@@ -11,8 +13,10 @@ pub struct CivilDate {
     /// Astronomical year (1 BC is 0).
     pub year: i32,
     /// Month, 1–12.
+    #[reflect(@RangeInclusive::<i32>::new(1, 12))]
     pub month: u8,
     /// Day of month, 1–31.
+    #[reflect(@RangeInclusive::<i32>::new(1, 31))]
     pub day: u8,
 }
 
@@ -97,6 +101,7 @@ pub struct WorldClock {
     /// Local calendar date.
     pub date: CivilDate,
     /// Local time of day, hours in [0, 24).
+    #[reflect(@RangeInclusive::<f64>::new(0.0, 24.0))]
     pub hour: f64,
     /// Game seconds per real second. Default 60 (one game hour per real minute).
     pub time_scale: f32,
@@ -169,10 +174,13 @@ impl WorldClock {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct GeoLocation {
     /// Geographic latitude, degrees north (negative south). Default 45.
+    #[reflect(@RangeInclusive::<f64>::new(-90.0, 90.0))]
     pub latitude_deg: f64,
     /// Geographic longitude, degrees east (negative west). Default 0.
+    #[reflect(@RangeInclusive::<f64>::new(-180.0, 180.0))]
     pub longitude_deg: f64,
     /// Local civil time minus UTC, hours. Default 0.
+    #[reflect(@RangeInclusive::<f64>::new(-14.0, 14.0))]
     pub utc_offset_hours: f64,
 }
 

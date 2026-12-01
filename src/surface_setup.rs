@@ -72,7 +72,8 @@ fn get<R: Resource + Clone + Default>(world: &World) -> R {
 /// their defaults and unknown fields are an error.
 ///
 /// [`apply_to_world`]: Self::apply_to_world
-#[derive(Clone, Debug, PartialEq, Default, Reflect)]
+#[derive(Resource, Clone, Debug, PartialEq, Default, Reflect)]
+#[reflect(Resource)]
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
@@ -274,7 +275,8 @@ pub enum TerrainSetupSource {
 ///
 /// A `Terrain` is built once when its entity spawns, so a changed setup takes effect by
 /// despawning the terrain entity and spawning a new one from [`terrain`](Self::terrain).
-#[derive(Clone, Debug, PartialEq, Reflect)]
+#[derive(Resource, Clone, Debug, PartialEq, Reflect)]
+#[reflect(Resource)]
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),

@@ -50,7 +50,8 @@ pub(crate) fn within(field: &'static str, v: f64, lo: f64, hi: f64) -> Result<()
 ///
 /// With the `serde` feature it reads and writes any serde format; absent fields take their
 /// defaults and unknown fields are an error, so a typo is not silently ignored.
-#[derive(Clone, Debug, Reflect)]
+#[derive(Resource, Clone, Debug, Reflect)]
+#[reflect(Resource)]
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),

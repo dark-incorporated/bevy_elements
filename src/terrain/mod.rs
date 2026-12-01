@@ -21,6 +21,7 @@ mod textures;
 
 use std::collections::HashMap;
 use std::ops::Range;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -104,6 +105,7 @@ pub struct ProceduralTerrain {
     /// cells).
     pub octaves: u32,
     /// Blend of the ridged multifractal into the fBm, 0–1.
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub ridged: f32,
     /// Sediment laid over the generated surface, m (the surface stays the generated field; the
     /// bedrock is lowered by this depth).

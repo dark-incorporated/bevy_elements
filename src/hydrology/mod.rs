@@ -26,6 +26,7 @@ pub use water::{
 };
 
 use std::collections::VecDeque;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -119,20 +120,26 @@ pub struct ErosionSettings {
     pub capacity: f32,
     /// Dissolve fraction `K_s` per 20 ms step of the difference to capacity; scaled by
     /// `step_s / 0.02` and capped at 1 per step. Default 0.03.
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub dissolve: f32,
     /// Deposit fraction `K_d`, as `dissolve`. Default 0.03.
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub deposit: f32,
     /// The smallest slope sine used for the capacity, so flat water still carries a little.
     /// Default 0.05 (2.9°).
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub min_tilt: f32,
     /// The angle of repose, degrees: thermal erosion moves loose sediment from slopes steeper
     /// than this. Bedrock moves only above this plus 10°, and only during an [`ErodeTerrain`]
     /// bake: a rock face stands at any angle on game time. Default 35.
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 90.0))]
     pub talus_deg: f32,
     /// The fraction of the largest stable transfer that one thermal pass (every 4th substep)
     /// moves. Default 0.15.
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub thermal_rate: f32,
     /// Multiplies `dissolve`, `deposit` and `thermal_rate` (each capped at 1). Default 1.
+    #[reflect(@RangeInclusive::<f32>::new(0.0, 1.0))]
     pub strength: f32,
 }
 
