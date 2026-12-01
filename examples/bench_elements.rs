@@ -59,7 +59,7 @@ const WARMUP_FRAMES: u32 = 240;
 const AEOLIAN_FRAME_SHARE: f64 = 20.0 / 60.0;
 
 /// The crate's GPU passes, by diagnostic span name.
-const PASSES: [&str; 26] = [
+const PASSES: [&str; 27] = [
     "elements_wind",
     "elements_fog",
     "elements_clouds_noise",
@@ -86,6 +86,7 @@ const PASSES: [&str; 26] = [
     "elements_waves_force",
     "elements_waves_step",
     "elements_waves_publish",
+    "elements_heat_haze",
 ];
 
 /// Bevy's own passes the terrain is drawn in, printed on a separate line.
@@ -136,14 +137,19 @@ fn main() {
     };
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowPlugin {
-                primary_window: Some(Window {
-                    resolution: WindowResolution::new(width, height),
-                    present_mode: PresentMode::AutoNoVsync,
+            // No audio: this example measures the GPU and is run unattended, and a host with no
+            // sound device makes `bevy_audio` log an error every frame — enough output to fill a
+            // log's volume (a 7 GB log on big, 2026-12-01).
+            DefaultPlugins
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        resolution: WindowResolution::new(width, height),
+                        present_mode: PresentMode::AutoNoVsync,
+                        ..default()
+                    }),
                     ..default()
-                }),
-                ..default()
-            }),
+                })
+                .disable::<bevy::audio::AudioPlugin>(),
             RenderDiagnosticsPlugin,
             bevy::diagnostic::FrameTimeDiagnosticsPlugin::default(),
             elements,
@@ -244,6 +250,24 @@ fn setup(
             .and_then(|a| a.parse::<f32>().ok())
     {
         commands.entity(eye).insert(stand_on_ground(agl));
+    }
+    // `ELEMENTS_FIRES=N`: N fires spread over the lower frame, each a `HeatEmitter`, so the heat
+    // haze's pass costs the plume area N fires cover. Two radii apart and 6 m from the camera, so
+    // two fires' hazes meet and the pass reads as a full-screen-ish cost per pair.
+    if let Some(fires) = std::env::var("ELEMENTS_FIRES")
+        .ok()
+        .and_then(|f| f.parse::<usize>().ok())
+    {
+        let mut haze = HeatHaze::default();
+        haze.set((0..fires.min(MAX_HEAT_EMITTERS)).map(|i| {
+            let u = if fires > 1 {
+                (i as f32 / (fires - 1) as f32) * 2.0 - 1.0
+            } else {
+                0.0
+            };
+            HeatEmitter::new(Vec3::new(u * 3.0, 1.0, -6.0), 1.2, 1.0)
+        }));
+        commands.insert_resource(haze);
     }
     // A terrain at the quality's full simulation resolution with a river's worth of water, so
     // hydrology and erosion run their full substeps every frame; `none` is the flat test scene.

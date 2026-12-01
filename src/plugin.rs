@@ -19,6 +19,7 @@ use crate::cover::GroundCoverPlugin;
 use crate::dust::DustPlugin;
 use crate::fog::FogPlugin;
 use crate::gpu::readback::ReadbackPlugin;
+use crate::heat_haze::HeatHazePlugin;
 use crate::hydrology::{HydrologyPlugin, WaterPlugin};
 use crate::lightning::LightningPlugin;
 use crate::paths::PathsPlugin;
@@ -61,6 +62,8 @@ impl PluginGroup for ElementsPlugins {
             .add(LightningPlugin)
             .add(PrecipitationPlugin)
             .add(WeatheredPlugin)
+            // Hot air over a host's fires: a post pass, after the scene is drawn.
+            .add(HeatHazePlugin)
             // Rocks on the terrain, drawn with the weathered material above.
             .add(RocksPlugin);
         // Snow on `bevy_isomesh` voxel volumes; it needs the terrain, hydrology and cover
