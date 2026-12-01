@@ -113,13 +113,18 @@ impl SnowyField {
         &self.top_grid
     }
 
+    /// Whether the four column tops around `xz` stand across a cliff: a merlon's foot, a wall's
+    /// side over air. The one definition of the rule, for the value and the slope both.
+    fn is_cliff(&self, taps: [f32; 4]) -> bool {
+        let lo = taps.iter().copied().fold(f32::MAX, f32::min);
+        let hi = taps.iter().copied().fold(f32::MIN, f32::max);
+        hi - lo > self.cell_size
+    }
+
     /// The column top and snow depth at `xz`: bilinear, or the nearest column's across a cliff.
     fn top_and_snow(&self, xz: Vec2) -> (f32, f32) {
         let g = &self.top_grid;
-        let taps = cell_taps(g, &self.top, xz);
-        let lo = taps.iter().copied().fold(f32::MAX, f32::min);
-        let hi = taps.iter().copied().fold(f32::MIN, f32::max);
-        if hi - lo <= self.cell_size {
+        if !self.is_cliff(cell_taps(g, &self.top, xz)) {
             return (
                 g.sample(&self.top, xz),
                 self.snow_grid.sample(&self.snow, xz),
@@ -130,24 +135,30 @@ impl SnowyField {
         (self.top[nearest(g)], self.snow[nearest(&self.snow_grid)])
     }
 
-    /// The XZ gradients (m/m) of the column top and the snow depth at `xz`, under the same tap
-    /// rule as [`top_and_snow`](Self::top_and_snow): zero across a cliff, where the nearest
-    /// column's constants are the region's own.
+    /// The XZ gradients (m/m) of the column top and the snow depth at `xz`.
+    ///
+    /// Each is the bilinear patch's own slope, which is exact where the top is smooth and is
+    /// the **step's** slope across a cliff: the value takes the nearest column's constant there
+    /// (so the slab does not float off the lower columns), and the slope keeps the break, so a
+    /// snow wall's normal is the wall's (all but horizontal) rather than the flat top's.
     fn slopes_at(&self, xz: Vec2) -> (Vec2, Vec2) {
-        let taps = cell_taps(&self.top_grid, &self.top, xz);
-        let lo = taps.iter().copied().fold(f32::MAX, f32::min);
-        let hi = taps.iter().copied().fold(f32::MIN, f32::max);
-        if hi - lo > self.cell_size {
-            return (Vec2::ZERO, Vec2::ZERO);
-        }
         (
-            slope_of(&self.top_grid, xz, taps),
+            slope_of(&self.top_grid, xz, cell_taps(&self.top_grid, &self.top, xz)),
             slope_of(
                 &self.snow_grid,
                 xz,
                 cell_taps(&self.snow_grid, &self.snow, xz),
             ),
         )
+    }
+
+    /// The slab's two `max` terms at `p`: `(above, below)`, the distance above the snow's
+    /// surface `t + s` and below the slab's underside `t − c`. The slab is their `max`, both
+    /// negative inside it; the definition is written here once, for the value and the gradient.
+    #[inline]
+    fn slab_terms(&self, p: [f32; 3]) -> (f32, f32) {
+        let (top, snow) = self.top_and_snow(Vec2::new(p[0], p[2]));
+        (p[1] - (top + snow), (top - self.cell_size) - p[1])
     }
 }
 
@@ -186,11 +197,8 @@ impl SnowyField {
     /// its gradient: `y − (t + s)`'s own on the snow's top, `(t − c) − y`'s on the underside.
     #[inline]
     fn slab(&self, p: [f32; 3]) -> (f32, [f32; 3]) {
-        let xz = Vec2::new(p[0], p[2]);
-        let (top, snow) = self.top_and_snow(xz);
-        let (top_slope, snow_slope) = self.slopes_at(xz);
-        let above = p[1] - (top + snow);
-        let below = (top - self.cell_size) - p[1];
+        let (above, below) = self.slab_terms(p);
+        let (top_slope, snow_slope) = self.slopes_at(Vec2::new(p[0], p[2]));
         if above >= below {
             // Rising by `1` with `y`, falling with the surface's slope.
             let surface = top_slope + snow_slope;
@@ -207,10 +215,8 @@ impl Sdf for SnowyField {
 
     #[inline]
     fn sample(&self, p: [f32; 3]) -> f32 {
-        let xz = Vec2::new(p[0], p[2]);
-        let (top, snow) = self.top_and_snow(xz);
-        let slab = (p[1] - (top + snow)).max((top - self.cell_size) - p[1]);
-        self.base.sample(p).min(slab)
+        let (above, below) = self.slab_terms(p);
+        self.base.sample(p).min(above.max(below))
     }
 
     /// The wrapped field's gradient where its value wins the union, the snow slab's own where

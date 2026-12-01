@@ -2,7 +2,7 @@
 
 ### Fixed
 
-- `SnowyField`'s gradient follows the field it wraps, so a flush seam under snow meshes (bevy_elements#58)
+- `SnowyField`'s gradient follows the field it wraps, so a flush seam under snow meshes (#58)
 
 ## [0.8.0] - 2026-11-06
 
