@@ -56,10 +56,10 @@ use model::{
 const DEPTH_READBACK_MAX_CELLS: u32 = 1024;
 
 /// The interval an angle of repose lives in, degrees: strictly between 0° and 90°, its ends the
-/// nearest `f32` inside them. [`ErosionSettings::talus_deg`] and [`DustSettings::talus_deg`]
-/// ([`DustSettings`](crate::DustSettings)) are validated on exactly this interval, and a reflect
-/// inspector draws its slider over it, so a panel's number row cannot land on a 0° or 90° repose
-/// the setup would refuse.
+/// nearest `f32` inside them. [`ErosionSettings::talus_deg`] and
+/// [`DustSettings::talus_deg`](crate::DustSettings::talus_deg) are validated on exactly this
+/// interval, and a reflect inspector draws its slider over it, so a panel's number row cannot land
+/// on a 0° or 90° repose the setup would refuse.
 pub const TALUS_DEG_RANGE: RangeInclusive<f32> =
     RangeInclusive::new(0.0_f32.next_up(), 90.0_f32.next_down());
 
