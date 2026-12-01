@@ -29,6 +29,7 @@ use bevy::render::render_resource::{
     UniformBuffer,
 };
 use bevy::render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
+use bevy::render::view::Msaa;
 use bevy::render::view::{ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms};
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::Shader;
@@ -159,6 +160,7 @@ fn draw(
         &ViewTarget,
         &ViewUniformOffset,
         &ViewPrepassTextures,
+        &Msaa,
         &HeatHazeView,
     )>,
     gpu: Option<Res<HeatHazeGpu>>,
@@ -168,6 +170,7 @@ fn draw(
     buffers: Res<bevy::render::render_asset::RenderAssets<bevy::render::storage::GpuShaderBuffer>>,
     cache: Res<PipelineCache>,
     mut ctx: RenderContext,
+    mut warned: Local<bool>,
 ) {
     let (Some(gpu), Some(pipeline)) = (gpu, pipeline) else {
         return;
@@ -175,8 +178,19 @@ fn draw(
     if !gpu.active {
         return;
     }
-    let (target, offset, prepass, _) = view.into_inner();
-    if target.main_texture_format() != TextureFormat::Rgba16Float {
+    let (target, offset, prepass, msaa, _) = view.into_inner();
+    // The pass binds the depth prepass single-sampled and samples the main texture, so a view
+    // with MSAA on (an `ElementsCamera::bare` camera keeps Bevy's default) would fail validation
+    // and take the render world down. Skipped, with one line saying so, as the clouds' and the
+    // precipitation's draws are.
+    if *msaa != Msaa::Off || target.main_texture_format() != TextureFormat::Rgba16Float {
+        if !*warned {
+            warn!(
+                "heat haze is not drawn on a view with {msaa:?} or a {:?} target; it needs Msaa::Off and an HDR camera",
+                target.main_texture_format()
+            );
+            *warned = true;
+        }
         return;
     }
     let Some(render) = cache.get_render_pipeline(pipeline.pipeline) else {

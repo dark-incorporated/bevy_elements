@@ -25,12 +25,17 @@ use crate::gpu::grid::storage_buffer;
 use crate::plugin::{ElementsUnits, ElementsView, ensure_gpu_core, needs_depth_prepass};
 
 /// Most emitters a frame uploads; a host that publishes more keeps the first this many and is
-/// warned once. Each costs two noise samples a pixel, so eight is well under a millisecond at
-/// 1080p. Mirrors the shader's loop bound (`haze.wesl`).
+/// warned once. Every emitter costs one `perlin3` pair a pixel of the plume it covers, so the
+/// pass's cost is the plume area it touches, not the frame: measured at 3840 × 2160 with eight
+/// emitters filling the frame, `docs/guide/performance.md` gives the number. Mirrors
+/// `HEAT_EMITTERS` in `haze.wesl`, which the tests hold equal.
 pub const MAX_HEAT_EMITTERS: usize = 8;
 
-/// A plume's height in its own radii: a flame is about two and a half times as tall as wide.
-const PLUME_HEIGHT_PER_RADIUS: f32 = 2.5;
+/// A flame's height in its own radii: a flame is about two and a half times as tall as wide.
+/// The haze starts above it, so a fire never refracts its own silhouette away.
+const FLAME_HEIGHT_PER_RADIUS: f32 = 2.5;
+/// The haze's own height above the flame's tip, in the fire's radii.
+const HAZE_HEIGHT_PER_RADIUS: f32 = 2.5;
 /// The radius (in the emitter's radii) at which the transverse index gradient peaks: `1/√2` of a
 /// Gaussian core `exp(−r²)`.
 const PROFILE_PEAK_R: f32 = std::f32::consts::FRAC_1_SQRT_2;
@@ -59,12 +64,14 @@ const NOISE_CELLS_R: f32 = 5.0;
 /// The shader's clock wraps here so f32 keeps its resolution, s (as the precipitation pass's).
 const TIME_WRAP_S: f32 = 1024.0;
 
-/// A source of hot air: the base of a fire (or a vent, a hot spring), world units, and how wide
-/// and how strong its plume is.
+/// A source of hot air: a fire (or a vent, a hot spring) at `position` in world units, and how
+/// wide and how strong its plume is.
 ///
-/// The plume stands from `position` up two and a half radii and is drawn where its screen image
-/// is wide enough to shimmer; `position` is the flame's foot, not the middle of its glow. A host
-/// publishes its fires in [`HeatHaze`]; nothing in this crate spawns one.
+/// `position` is the fire's foot. Its flame stands two and a half radii above it, and the haze
+/// rises from the flame's tip another two and a half radii; nothing below the tip is bent, so a
+/// fire is never seen through its own haze. A plume is drawn where its screen image is wide
+/// enough to shimmer. A host publishes its fires in [`HeatHaze`]; nothing in this crate spawns
+/// one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct HeatEmitter {
@@ -145,10 +152,6 @@ impl HeatHaze {
         self.emitters.clear();
     }
 
-    /// Whether any emitter would draw.
-    fn has_a_live_emitter(&self) -> bool {
-        self.emitters.iter().any(HeatEmitter::is_live)
-    }
 }
 
 fn warn_once() {
@@ -162,19 +165,19 @@ fn warn_once() {
     }
 }
 
-/// What the haze has done, for tests and hosts that wait on it. `emitters` is what the render
-/// world last bound (0 with none, and then the frame is untouched); `dispatched` counts the
-/// frames the pass drew.
+/// What the haze has done, for tests and hosts that wait on it.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct HeatHazeStats {
-    /// Emitters in the pass's storage buffer, as the render world bound them.
+    /// Live emitters the frame uploaded, as the render world bound them: 0 when nothing drew (the
+    /// last live emitter switched off included, which clears it in the same frame).
     pub emitters: u32,
-    /// Frames the pass has drawn.
+    /// Draws of the pass, which is one per camera per frame it ran: a scene with two
+    /// `ElementsCamera`s adds two a frame. 0 while no live emitter is followed.
     pub dispatched: u64,
 }
 
-/// One emitter as the shader reads it: the base in world units with the radius, m; the strength
-/// and the plume's height, m.
+/// One emitter as the shader reads it: the fire's foot in world units with its radius, m; the
+/// strength, its flame's height above the foot and its plume's top above the foot, m.
 #[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]
 pub(crate) struct HeatRecord {
@@ -240,25 +243,33 @@ impl Plugin for HeatHazePlugin {
     }
 }
 
-/// The records a frame uploads: one per live emitter, padded to [`MAX_HEAT_EMITTERS`] with
-/// inactive records so the buffer's size never changes. Pure, so a test counts it with no GPU.
-pub(crate) fn records(emitters: &[HeatEmitter]) -> Vec<HeatRecord> {
-    let mut out = vec![HeatRecord::default(); MAX_HEAT_EMITTERS];
-    for (slot, emitter) in out.iter_mut().zip(emitters) {
+/// The records a frame uploads and how many of them are live: the live emitters **compacted into
+/// the leading slots**, the rest zeroed, so the shader's `count` heads exactly the records it
+/// reads. Pure, so a test counts it with no GPU.
+pub(crate) fn records(
+    emitters: &[HeatEmitter],
+) -> ([HeatRecord; MAX_HEAT_EMITTERS], u32) {
+    let mut out = [HeatRecord::default(); MAX_HEAT_EMITTERS];
+    let mut live = 0;
+    for emitter in emitters {
+        if live == MAX_HEAT_EMITTERS {
+            break;
+        }
         if !emitter.is_live() {
             continue;
         }
-        *slot = HeatRecord {
+        out[live] = HeatRecord {
             base: emitter.position.extend(emitter.radius),
             plume: Vec4::new(
                 emitter.strength.clamp(0.0, 1.0),
-                emitter.radius * PLUME_HEIGHT_PER_RADIUS,
-                0.0,
+                emitter.radius * FLAME_HEIGHT_PER_RADIUS,
+                emitter.radius * (FLAME_HEIGHT_PER_RADIUS + HAZE_HEIGHT_PER_RADIUS),
                 0.0,
             ),
         };
+        live += 1;
     }
-    out
+    (out, live as u32)
 }
 
 /// One storage buffer for the whole run: its size never changes, so it is rewritten in place.
@@ -295,8 +306,13 @@ fn upload_heat_haze(
     // The render world reports what it bound; a pipelined frame reports the frame before.
     stats.emitters = gpu.uploaded.load(Ordering::Relaxed);
     stats.dispatched = gpu.dispatched.load(Ordering::Relaxed);
-    let live = haze.emitters().iter().filter(|e| e.is_live()).count() as u32;
-    gpu.active = view.entity.is_some() && haze.has_a_live_emitter();
+    let (data, live) = records(haze.emitters());
+    gpu.active = view.entity.is_some() && live > 0;
+    if !gpu.active {
+        // Nothing is bound this frame (the last fire went out, or nothing is followed): the
+        // report must not keep an earlier frame's count.
+        gpu.uploaded.store(0, Ordering::Relaxed);
+    }
     gpu.params = HeatParams {
         counts: UVec4::new(live, 0, 0, 0),
         screen: Vec4::new(
@@ -314,7 +330,6 @@ fn upload_heat_haze(
         ),
         warp: Vec4::new(WARP_PER_RADIUS, 0.0, 0.0, 0.0),
     };
-    let data = records(haze.emitters());
     if let Some(mut buffer) = buffers.get_mut(&gpu.emitters) {
         buffer.clear();
         buffer.extend_from_slice(&data);
@@ -333,20 +348,15 @@ mod tests {
             HeatEmitter::new(Vec3::new(1.0, 0.0, 2.0), 0.5, 0.75),
             HeatEmitter::new(Vec3::new(-3.0, 1.0, 0.0), 1.0, 0.0),
         ];
-        let data = records(&emitters);
-        assert_eq!(data.len(), MAX_HEAT_EMITTERS);
+        let (data, count) = records(&emitters);
+        assert_eq!(data.len(), MAX_HEAT_EMITTERS, "the buffer's size never changes");
+        assert_eq!(count, 1, "the one live emitter is the one record");
         assert_eq!(data[0].base, Vec4::new(1.0, 0.0, 2.0, 0.5));
         assert!((data[0].plume.x - 0.75).abs() < 1e-6);
-        assert!((data[0].plume.y - 0.5 * PLUME_HEIGHT_PER_RADIUS).abs() < 1e-6);
+        assert!((data[0].plume.y - 0.5 * FLAME_HEIGHT_PER_RADIUS).abs() < 1e-6);
         // A strength of zero is not a record: it neither draws nor counts.
         assert_eq!(data[1], HeatRecord::default());
-        assert_eq!(
-            records(&[])
-                .iter()
-                .filter(|r| **r != HeatRecord::default())
-                .count(),
-            0
-        );
+        assert_eq!(records(&[]).1, 0);
     }
 
     #[test]
@@ -372,9 +382,38 @@ mod tests {
 
     #[test]
     fn the_default_has_no_live_emitter() {
-        assert!(!HeatHaze::default().has_a_live_emitter());
+        assert_eq!(records(&[]).1, 0);
         assert!(!HeatEmitter::new(Vec3::ZERO, 0.0, 1.0).is_live());
         assert!(!HeatEmitter::new(Vec3::ZERO, 1.0, 0.0).is_live());
         assert!(HeatEmitter::new(Vec3::ZERO, 1.0, 0.5).is_live());
+    }
+
+    /// The review's finding 1: a list with a dead emitter ahead of a live one must upload the
+    /// live one into the leading slot, and `count` must hold exactly the live records. On the
+    /// pre-review code the shader read slot 0 only (`count` was 1 and slot 0 was the zeroed dead
+    /// record), so a fire behind an extinguished one drew nothing.
+    #[test]
+    fn a_dead_emitter_ahead_of_a_live_one_is_compacted_away() {
+        let emitters = [
+            HeatEmitter::new(Vec3::new(9.0, 0.0, 9.0), 0.0, 0.0),
+            HeatEmitter::new(Vec3::new(1.0, 2.0, 3.0), 0.5, 1.0),
+        ];
+        let (data, count) = records(&emitters);
+        assert_eq!(count, 1, "one live emitter is one record");
+        assert_eq!(data[0].base, Vec4::new(1.0, 2.0, 3.0, 0.5), "the live one leads");
+        assert_eq!(data[1], HeatRecord::default(), "and nothing follows it");
+    }
+
+    /// The flame's tip is where the haze starts, so the record carries both heights and the
+    /// shader leaves the flame itself alone.
+    #[test]
+    fn a_record_heights_the_flame_below_the_haze() {
+        let (data, count) = records(&[HeatEmitter::new(Vec3::new(0.0, 1.0, 0.0), 0.4, 1.0)]);
+        assert_eq!(count, 1);
+        let flame_top = data[0].plume.y;
+        let haze_top = data[0].plume.z;
+        assert!((flame_top - 0.4 * FLAME_HEIGHT_PER_RADIUS).abs() < 1e-6);
+        assert!(haze_top > flame_top, "the haze rises above the flame");
+        assert!((haze_top - 0.4 * (FLAME_HEIGHT_PER_RADIUS + HAZE_HEIGHT_PER_RADIUS)).abs() < 1e-6);
     }
 }

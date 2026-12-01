@@ -1,6 +1,7 @@
-//! Heat haze without a GPU: the public surface a host touches — the emitter list, its cap, and
-//! the statistics a host can read. No window, no renderer: `MinimalPlugins` and `HeatHazePlugin`
-//! only, updated by hand.
+//! Heat haze without a camera: the public surface a host touches — the emitter list, its cap, and
+//! the statistics a host can read. The render plugins ARE added (the plugin's shader needs an
+//! asset server and the crate's GPU core its assets), but no camera is spawned, so no view is
+//! drawn and no device is exercised.
 //!
 //! The GPU path is `tests/gpu_heat_haze.rs`: it counts the records that reach the pass's storage
 //! buffer on a real device and writes the haze-on and haze-off captures.

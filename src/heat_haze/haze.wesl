@@ -6,18 +6,40 @@
 // `Δ(r) = Δ₀ exp(−r²/R²)` is `r exp(−r²/R²)`: nothing on the axis, a peak at `R/√2`, gone by
 // about `2R`. A fullscreen uv deformation is the shipping shape (Real-Time Rendering, p. 64).
 //
-// Each emitter's plume is the segment from its base up its own height; its screen radius comes
-// from a point one radius to the camera's right. The shape is measured in the plume's own radii,
-// so the wobble is round at any aspect ratio, and the displacement is a share of the plume's
-// screen radius, so a fire a kilometre off hazes fewer pixels than one at arm's length
-// (docs/research/heat-haze.md, Deviation 1).
+// The haze rises from the flame's TIP (`plume.y`) to the plume's top (`plume.z`), so the fire is
+// never seen through its own haze; the amplitude is zero over the flame and ramps over the first
+// `FLAME_CLEARANCE` of the plume. Each emitter's screen radius comes from a point one radius to
+// the camera's right. The shape is measured in the plume's own radii, so the wobble is round at
+// any aspect ratio, and the displacement is a share of the plume's screen radius, so a fire a
+// kilometre off hazes fewer pixels than one at arm's length (docs/research/heat-haze.md,
+// Deviations 1 and 4).
+//
+// The scene is PUSHED OUTWARD from the axis (a diverging lens), which in a sampler fed `uv` means
+// reading INWARD: `uv - disp`, `disp` pointing away from the axis. The pass is an identity outside
+// every plume's reach: a pixel with no displacement returns the source untouched, not a re-sample
+// of itself.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 import bevy_elements::noise::perlin3;
 import bevy_render::view::View;
 
+/// The emitters the loop reads: `MAX_HEAT_EMITTERS` in `src/heat_haze/mod.rs`, which a test holds
+/// equal to this.
+const HEAT_EMITTERS: u32 = 8u;
+
+/// Where the plume's amplitude starts: this share of its height above the flame's tip. The flame
+/// stands in the first `FLAME_HEIGHT_SHARE` of the plume's full height, and its own top is the
+/// haze's floor, so the ramp covers a quarter of the plume: zero over the flame, full a quarter
+/// of the way up.
+const FLAME_CLEARANCE: f32 = 0.25;
+
+/// A second noise lattice's offset, so the tangential wobble is not the radial one.
+const WOBBLE_OFFSET: vec3<f32> = vec3<f32>(31.0, 7.0, 0.0);
+/// The lattice step between two emitters' noise, so two fires' shimmer is not the same shape.
+const EMITTER_LATTICE_STEP: f32 = 13.0;
+
 struct HeatParams {
-    // x: emitters uploaded.
+    // x: emitters uploaded (live records, compacted to the front).
     counts: vec4<u32>,
     // x: clock, s. y: world units per metre. z: the smallest screen radius drawn, uv.
     // w: the largest displacement, uv.
@@ -32,7 +54,8 @@ struct HeatParams {
     warp: vec4<f32>,
 };
 
-// One emitter: its base in world units with its radius, m; its strength and its plume's height, m.
+// One emitter: the fire's foot in world units with its radius, m; the strength, the flame's tip
+// above the foot and the plume's top above the foot, all m.
 struct HeatRecord {
     base: vec4<f32>,
     plume: vec4<f32>,
@@ -78,34 +101,51 @@ fn heat_haze(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let end = params.profile.y;
     var disp = vec2<f32>(0.0);
 
-    let count = params.counts.x;
-    for (var i = 0u; i < count; i += 1u) {
+    let count = min(params.counts.x, HEAT_EMITTERS);
+    for (var i = 0u; i < HEAT_EMITTERS; i += 1u) {
+        if i >= count {
+            break;
+        }
         let rec = emitters[i];
         let strength = rec.plume.x;
         let radius_m = rec.base.w;
         if strength <= 0.0 || radius_m <= 0.0 {
             continue;
         }
+        let foot = rec.base.xyz;
+        let flame_tip = foot + vec3<f32>(0.0, rec.plume.y * units, 0.0);
+        let top = foot + vec3<f32>(0.0, rec.plume.z * units, 0.0);
         // A surface nearer than the plume hides it: a fire behind a wall does not haze the wall.
-        if scene_m + radius_m < distance(rec.base.xyz / units, eye) {
+        if scene_m + radius_m < distance(foot / units, eye) {
             continue;
         }
-        let base_p = project_heat(rec.base.xyz, size);
-        let top_p = project_heat(rec.base.xyz + vec3<f32>(0.0, rec.plume.y * units, 0.0), size);
-        let edge_p = project_heat(rec.base.xyz + right * (radius_m * units), size);
-        if base_p.z < 0.5 || top_p.z < 0.5 {
+        let foot_p = project_heat(foot, size);
+        let tip_p = project_heat(flame_tip, size);
+        let top_p = project_heat(top, size);
+        let edge_p = project_heat(foot + right * (radius_m * units), size);
+        if tip_p.z < 0.5 || top_p.z < 0.5 {
             continue;
         }
-        let sr = distance(edge_p.xy, base_p.xy);
+        let sr = distance(edge_p.xy, foot_p.xy);
         if sr < min_radius {
             continue;
         }
-        // Along the plume's screen axis: 0 at the base, 1 at its top.
-        let axis = top_p.xy - base_p.xy;
-        let along = clamp(dot(p - base_p.xy, axis) / max(dot(axis, axis), 1.0e-6), 0.0, 1.0);
-        let d = p - (base_p.xy + axis * along);
+        // Along the haze's screen axis (`tip → top`): 0 at the flame's tip, 1 at the plume's top.
+        let axis = top_p.xy - tip_p.xy;
+        let axis_len2 = max(dot(axis, axis), 1.0e-6);
+        let along = dot(p - tip_p.xy, axis) / axis_len2;
+        if along < 0.0 || along > 1.0 + FLAME_CLEARANCE {
+            continue;
+        }
+        let d = p - (tip_p.xy + axis * clamp(along, 0.0, 1.0));
         let r = length(d) / sr;
         if r > end {
+            continue;
+        }
+        // The flame's own clearance: zero over the flame, full beyond `FLAME_CLEARANCE` of the
+        // plume, so the fire is never refracted away by its own heat.
+        let rise = smoothstep(0.0, FLAME_CLEARANCE, along) * (1.0 - step(1.0, along));
+        if rise <= 0.0 {
             continue;
         }
         // `∂/∂r exp(−r²/R²)`, normalised to 1 at its peak, cut off at the end radius.
@@ -116,20 +156,25 @@ fn heat_haze(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let q = vec3<f32>(
             d.x / sr * params.look.w,
             d.y / sr * params.look.w + params.screen.x * params.look.z,
-            f32(i) * 13.0 + 1.0,
+            f32(i) * EMITTER_LATTICE_STEP + 1.0,
         );
         let wobble = perlin3(q);
-        let slide = perlin3(q + vec3<f32>(31.0, 7.0, 0.0));
-        let height = 1.0 - (1.0 - params.profile.w) * along;
-        let amp = shape * height * strength * (1.0 + params.look.x * wobble);
+        let slide = perlin3(q + WOBBLE_OFFSET);
+        let height = 1.0 - (1.0 - params.profile.w) * clamp(along, 0.0, 1.0);
+        let amp = shape * height * rise * strength * (1.0 + params.look.x * wobble);
         let len = length(d);
         let radial = select(vec2<f32>(0.0), d / max(len, 1.0e-4), len > 1.0e-4);
         let tangent = vec2<f32>(-radial.y, radial.x);
         disp += (radial + tangent * (params.look.y * slide)) * (amp * sr * params.warp.x);
     }
+    // Outside every plume this IS the source: no sample, no rounding, no drift of the frame.
+    if dot(disp, disp) <= 0.0 {
+        return textureLoad(src_tex, vec2<i32>(in.position.xy), 0);
+    }
     let limit = params.screen.w * size;
+    // A diverging lens: the background is pushed outward, so the sampled coordinate moves inward.
     let warped = clamp(
-        in.uv + clamp(disp, -limit, limit) / size,
+        in.uv - clamp(disp, -limit, limit) / size,
         vec2<f32>(0.0),
         vec2<f32>(1.0),
     );
