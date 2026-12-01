@@ -19,7 +19,6 @@ mod gpu;
 mod gpu_tests;
 pub(crate) mod model;
 
-use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -57,8 +56,9 @@ pub struct DustSettings {
     /// The distance over which the flux relaxes toward saturation, m (Kok et al. 2012: 1–20).
     /// Default 10.
     pub saturation_length_m: f32,
-    /// The angle of repose the avalanching holds, degrees. Default 34.
-    #[reflect(@RangeInclusive::<f32>::new(0.0, 90.0))]
+    /// The angle of repose the avalanching holds, degrees, on
+    /// [`TALUS_DEG_RANGE`](crate::TALUS_DEG_RANGE). Default 34.
+    #[reflect(@crate::TALUS_DEG_RANGE)]
     pub talus_deg: f32,
     /// Avalanche passes per transport step (hydrology's thermal kernels). Default 2.
     pub avalanche_passes: u32,

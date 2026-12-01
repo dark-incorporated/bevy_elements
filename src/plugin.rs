@@ -422,7 +422,11 @@ impl Plugin for ElementsCorePlugin {
         // Registering one type registers every field type it holds, through the type's dependencies.
         app.register_type::<crate::EnvironmentSetup>()
             .register_type::<crate::SurfaceSetup>()
-            .register_type::<crate::TerrainSetup>();
+            .register_type::<crate::TerrainSetup>()
+            // A prop's own snow and wet film, which a host's panel edits per material; neither is a
+            // field of the setups, so each is registered on its own.
+            .register_type::<crate::SurfaceCover>()
+            .register_type::<crate::CoverBand>();
         app.configure_sets(
             Update,
             (

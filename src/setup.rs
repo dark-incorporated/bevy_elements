@@ -12,7 +12,10 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 
-use crate::{Climate, GeoLocation, WeatherDirector, WeatherPreset, WorldClock};
+use crate::{
+    CivilDate, Climate, GeoLocation, HOUR_MAX_H, HOUR_RANGE, WeatherDirector, WeatherPreset,
+    WorldClock,
+};
 
 /// A setup that failed [`EnvironmentSetup::validate`], or could not be applied.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,9 +89,20 @@ impl EnvironmentSetup {
     /// Checks every field against the range the models are defined on.
     pub fn validate(&self) -> Result<(), SetupError> {
         let c = &self.clock;
-        within("clock.hour", c.hour, 0.0, 24.0)?;
-        if c.hour >= 24.0 {
-            return Err(bad("clock.hour", format!("{} is outside [0, 24)", c.hour)));
+        if !(c.hour.is_finite() && HOUR_RANGE.contains(&c.hour)) {
+            return Err(bad(
+                "clock.hour",
+                format!("{} is outside [0, {HOUR_MAX_H})", c.hour),
+            ));
+        }
+        if c.date != CivilDate::new(c.date.year, c.date.month, c.date.day) {
+            return Err(bad(
+                "clock.date",
+                format!(
+                    "{}-{:02}-{:02} is not a day of that month",
+                    c.date.year, c.date.month, c.date.day
+                ),
+            ));
         }
         if !(c.time_scale.is_finite() && c.time_scale >= 0.0) {
             return Err(bad(
