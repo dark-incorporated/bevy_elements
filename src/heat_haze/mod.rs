@@ -62,9 +62,9 @@ const TIME_WRAP_S: f32 = 1024.0;
 /// A source of hot air: the base of a fire (or a vent, a hot spring), world units, and how wide
 /// and how strong its plume is.
 ///
-/// The plume stands from `position` up [`PLUME_HEIGHT_PER_RADIUS`] × `radius` and is drawn where
-/// its screen image is wide enough to shimmer; `position` is the flame's foot, not the middle of
-/// its glow. A host publishes its fires in [`HeatHaze`]; nothing in this crate spawns one.
+/// The plume stands from `position` up two and a half radii and is drawn where its screen image
+/// is wide enough to shimmer; `position` is the flame's foot, not the middle of its glow. A host
+/// publishes its fires in [`HeatHaze`]; nothing in this crate spawns one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct HeatEmitter {
@@ -104,7 +104,7 @@ impl HeatEmitter {
 /// # use bevy::prelude::*;
 /// # use bevy_elements::*;
 /// fn publish(flames: Query<&Transform, With<Flame>>, mut haze: ResMut<HeatHaze>) {
-///     haze.set(flames.iter().map(|t| HeatEmitter::new(t.translation(), 0.4, 1.0)));
+///     haze.set(flames.iter().map(|t| HeatEmitter::new(t.translation, 0.4, 1.0)));
 /// }
 /// # #[derive(Component)] struct Flame;
 /// ```
